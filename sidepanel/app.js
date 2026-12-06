@@ -484,15 +484,9 @@ const actions = {
     const n = r.tasks.filter((t) => t.status === STATUS.READY).length;
     if (activeSession()) return toast('Finish or stop the session in progress first.');
     if (S.settings.confirmBeforeStart && !confirm(`Start sharing to ${n} group${n === 1 ? '' : 's'}? You will confirm each one on Facebook.`)) return;
-    const d = draft();
-    const existing = S.posts.find((p) => p.ref === d.post.ref);
-    const post = existing || { id: d.post.id, source_url: d.post.url, url: d.post.url, ref: d.post.ref, type: d.post.type, preview_text: d.post.preview, created_at: store.now() };
-    const session = { ...r, postId: post.id, status: 'running' };
-    const logs = [...S.logs, store.log(session.id, null, 'started', `${n} groups as ${session.identity}`)];
-    for (const t of session.tasks) if (t.duplicateOf && t.status === STATUS.READY) logs.push(store.log(session.id, t.id, 'repeat allowed', 'You included a group that already has this post'));
     ui.review = null;
-    await commit({ posts: existing ? S.posts : [...S.posts, post], sessions: [...S.sessions, session], logs, draft: store.newDraft(S.settings) });
-    go('progress', { sessionId: session.id });
+    await commit({ ...store.startSession(S, r, draft().post), draft: store.newDraft(S.settings) });
+    go('progress', { sessionId: r.id });
   },
 
   async 'open-share'(el) {
@@ -671,7 +665,7 @@ document.addEventListener('input', (e) => {
 
 // Changes from the service worker (e.g. a checkpoint pause) or the popup.
 chrome.storage.onChanged.addListener(async (changes, area) => {
-  if (area === 'session' && changes.route?.newValue) { go(changes.route.newValue); return chrome.storage.session.remove('route'); }
+  if (area === 'session' && changes.route?.newValue) { go(changes.route.newValue, { sessionId: null }); return chrome.storage.session.remove('route'); }
   if (area !== 'local') return;
   for (const [k, { newValue }] of Object.entries(changes)) if (k in S) S[k] = newValue ?? (await store.load())[k];
   const typing = document.activeElement?.matches?.('input[type=text], input:not([type]), input[type=search], input[type=url], textarea');

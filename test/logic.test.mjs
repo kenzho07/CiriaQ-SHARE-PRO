@@ -115,3 +115,26 @@ test('CSV escapes quotes/commas and neutralizes formulas', () => {
   const csv = store.toCsv([{ a: '=HYPERLINK("x")', b: 'one, two' }]);
   assert.equal(csv, 'a,b\n"\'=HYPERLINK(""x"")","one, two"');
 });
+
+test('importGroups: valid, new, named groups only', () => {
+  const st = state();
+  const added = store.importGroups(st, [
+    { url: 'https://www.facebook.com/groups/a/', name: 'Already saved' },
+    { url: 'https://www.facebook.com/groups/Muntinlupa.Serbisyo/?ref=x', name: '  Muntinlupa Serbisyo at Sumbong ' },
+    { url: 'https://www.facebook.com/groups/muntinlupa.serbisyo/', name: 'dup in same batch' },
+    { url: 'https://evil.com/groups/x/', name: 'bad' },
+    { url: 'https://www.facebook.com/groups/feed/', name: 'Feed' },
+    null,
+  ]);
+  assert.deepEqual(added.map((g) => [g.name, g.ref, g.eligibility]), [['Muntinlupa Serbisyo at Sumbong', 'group:muntinlupa.serbisyo', 'eligible']]);
+});
+
+test('startSession: reuses a known post and logs the start', () => {
+  const st = state();
+  const s = store.buildSession(st, { post: { id: 'new-id', ref: 'acme/posts/1' }, groupIds: ['g1'], identity: 'Me', message: '' });
+  const patch = store.startSession(st, s, { id: 'new-id', ref: 'acme/posts/1', url: 'u' });
+  assert.equal(patch.posts.length, 1);
+  assert.equal(patch.sessions[0].postId, 'p1');
+  assert.equal(patch.sessions[0].status, 'running');
+  assert.equal(patch.logs[0].action, 'started');
+});

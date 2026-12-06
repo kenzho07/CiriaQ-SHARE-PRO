@@ -1,6 +1,60 @@
 // Holds no state of its own (MV3 workers get suspended): everything is read from and written to storage.
-import { load, save, pauseAllRunning, pendingCount, prune } from '../lib/store.js';
-import { isCheckpointUrl } from '../lib/facebook.js';
+import { load, save, pauseAllRunning, pendingCount, prune, buildSession, startSession, importGroups, uid, STATUS } from '../lib/store.js';
+import { isCheckpointUrl, parsePostUrl } from '../lib/facebook.js';
+
+// ---- Messages from the Multi-Share content script (content/multishare.js). Facebook pages are untrusted:
+// every field is validated here, and nothing in this handler posts anything.
+const isOpen = (s) => s.status === 'running' || s.status === 'paused';
+
+async function handle(msg) {
+  const state = await load();
+  switch (msg?.type) {
+    case 'get-groups':
+      return {
+        groups: state.groups.map(({ id, name, eligibility }) => ({ id, name, eligibility })),
+        presets: state.presets.map(({ id, name, group_ids }) => ({ id, name, group_ids })),
+        identity: state.settings.defaultIdentity,
+        busy: state.sessions.some(isOpen),
+      };
+    case 'check-post':
+      return { post: parsePostUrl(msg.url) };
+    case 'import-groups': {
+      const items = Array.isArray(msg.items) ? msg.items.slice(0, 5000) : [];
+      const added = importGroups(state, items);
+      if (added.length) await save({ groups: [...state.groups, ...added] });
+      return { added: added.length, total: state.groups.length + added.length };
+    }
+    case 'multishare': {
+      if (state.sessions.some(isOpen)) throw new Error('A session is already in progress. Finish or stop it in the GroupShare panel first.');
+      const parsed = parsePostUrl(msg.url);
+      const known = new Set(state.groups.map((g) => g.id));
+      const groupIds = [...new Set(Array.isArray(msg.groupIds) ? msg.groupIds : [])].filter((id) => known.has(id));
+      if (!groupIds.length) throw new Error('Choose at least one group.');
+      const post = { id: state.posts.find((p) => p.ref === parsed.ref)?.id || uid(), ...parsed, preview: '' };
+      const session = buildSession(state, {
+        post, groupIds, identity: state.settings.defaultIdentity, message: String(msg.message || '').slice(0, 5000), presetId: null,
+      });
+      const queued = session.tasks.filter((t) => t.status === STATUS.READY).length;
+      if (!queued) throw new Error('Every selected group already has this post or is marked unavailable.');
+      await save(startSession(state, session, post));
+      await chrome.storage.session.set({ route: 'progress' });
+      return { queued, skipped: session.tasks.length - queued };
+    }
+    default:
+      throw new Error('Unknown request.');
+  }
+}
+
+chrome.runtime.onMessage.addListener((msg, sender, reply) => {
+  if (sender.id !== chrome.runtime.id || !sender.tab) return false;
+  if (msg?.type === 'open-panel') {
+    // Called first, synchronously, so Chrome still counts the user's click as the gesture that allows it.
+    chrome.sidePanel.open({ windowId: sender.tab.windowId }).then(() => reply({ ok: true }), (e) => reply({ error: e.message }));
+    return true;
+  }
+  handle(msg).then(reply, (e) => reply({ error: e.message }));
+  return true;
+});
 
 async function refreshBadge() {
   const n = pendingCount(await load());

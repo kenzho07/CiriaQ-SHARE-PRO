@@ -14,6 +14,11 @@
   },
   "side_panel": { "default_path": "sidepanel/index.html" },
   "background": { "service_worker": "background/service-worker.js", "type": "module" },
+  "content_scripts": [{
+    "matches": ["https://www.facebook.com/*", "https://web.facebook.com/*"],
+    "js": ["content/multishare.js"],
+    "run_at": "document_idle"
+  }],
   "permissions": ["storage", "sidePanel", "scripting", "notifications"],
   "host_permissions": ["https://www.facebook.com/*", "https://web.facebook.com/*", "https://m.facebook.com/*"],
   "content_security_policy": {
