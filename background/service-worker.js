@@ -1,6 +1,54 @@
 // Holds no state of its own (MV3 workers get suspended): everything is read from and written to storage.
-import { load, save, pauseAllRunning, pendingCount, prune, buildSession, startSession, importGroups, uid, STATUS } from '../lib/store.js';
-import { isCheckpointUrl, parsePostUrl } from '../lib/facebook.js';
+import {
+  load, save, pauseAllRunning, pendingCount, prune, buildSession, startSession, importGroups, uid, STATUS,
+  transition, setSessionStatus, currentTask, stats, log,
+} from '../lib/store.js';
+import { isCheckpointUrl, parsePostUrl, sharerUrl } from '../lib/facebook.js';
+
+// ---- Share-dialog helper: the card shown on the Facebook share dialog tab for the current group.
+// The user picks the group and presses Post on Facebook; the card only records the result and opens the next dialog.
+const HELPER_RESULTS = { submitted: 'submitted', pending_approval: 'pending approval', failed: 'failed', skipped: 'skipped' };
+
+function helperContext(state, tabId) {
+  const st = state.shareTab;
+  if (!st || st.tabId !== tabId) return null;
+  const session = state.sessions.find((s) => s.id === st.sessionId);
+  const task = session?.tasks.find((t) => t.id === st.taskId);
+  return session && task ? { session, task } : null;
+}
+
+function helperState(state, tabId) {
+  const c = helperContext(state, tabId);
+  if (!c) return { none: true };
+  const { session, task } = c;
+  const group = state.groups.find((g) => g.id === task.groupId);
+  return {
+    sessionStatus: session.status, pauseReason: session.pauseReason, taskStatus: task.status,
+    groupName: group?.name || '(removed group)', index: session.tasks.indexOf(task) + 1, total: session.tasks.length,
+    left: stats(session).open, message: session.message || '', firstComment: session.firstComment || '',
+  };
+}
+
+async function helperResult(state, tabId, result) {
+  const c = helperContext(state, tabId);
+  if (!c) throw new Error('This dialog is no longer the current group. Check the GroupShare panel.');
+  if (!HELPER_RESULTS[result]) throw new Error('Unknown result.');
+  let s = transition(c.session, c.task.id, result, result === 'failed' ? 'Reported from the share dialog' : '');
+  const logs = [...state.logs, log(s.id, c.task.id, HELPER_RESULTS[result], 'from the share dialog')];
+  const next = s.status === 'running' && state.settings.autoNext ? currentTask(s) : null;
+  if (next?.status === STATUS.READY) {
+    s = transition(s, next.id, STATUS.AWAITING);
+    logs.push(log(s.id, next.id, 'opened share dialog'));
+  }
+  if (s.status === 'completed') logs.push(log(s.id, null, 'completed'));
+  await save({
+    sessions: state.sessions.map((x) => (x.id === s.id ? s : x)), logs,
+    shareTab: next ? { tabId, sessionId: s.id, taskId: next.id } : state.shareTab,
+  });
+  const post = state.posts.find((p) => p.id === s.postId);
+  if (next && post) await chrome.tabs.update(tabId, { url: sharerUrl(post.url) }); // same tab, next group
+  return { next: !!next, completed: s.status === 'completed' };
+}
 
 // ---- Messages from the Multi-Share content script (content/multishare.js). Facebook pages are untrusted:
 // every field is validated here, and nothing in this handler posts anything.
@@ -66,6 +114,17 @@ async function handle(msg, sender) {
       const fromSync = state.syncStatus?.running && sender.tab?.windowId === state.syncStatus.windowId;
       if (fromSync) await save({ syncStatus: { ...state.syncStatus, found: items.length } });
       return { added: added.length, total: state.groups.length + added.length, sync: fromSync };
+    }
+    case 'helper-state':
+      return helperState(state, sender.tab?.id);
+    case 'helper-result':
+      return helperResult(state, sender.tab?.id, msg.result);
+    case 'helper-warning': {
+      const c = helperContext(state, sender.tab?.id);
+      if (!c || c.session.status !== 'running') return { ok: true };
+      const s = setSessionStatus(c.session, 'paused', 'You reported a Facebook warning. Wait until Facebook lifts it before resuming.');
+      await save({ sessions: state.sessions.map((x) => (x.id === s.id ? s : x)), logs: [...state.logs, log(s.id, null, 'paused', 'Facebook warning reported')] });
+      return { ok: true };
     }
     case 'sync-groups':
       return startSync(state);

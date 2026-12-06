@@ -432,6 +432,8 @@ async function openShare(s, t) {
   if (t.status === STATUS.READY) await updateSession(s.id, (x) => store.transition(x, t.id, STATUS.AWAITING), 'opened share dialog', t.id);
   if (ui.shareTabId) chrome.tabs.remove(ui.shareTabId).catch(() => {}); // close the previous group's dialog tab
   ui.shareTabId = (await chrome.tabs.create({ url: sharerUrl(postById(s.postId).url) })).id;
+  // Lets the helper card on that tab (content/multishare.js) know which group it is for.
+  await store.save({ shareTab: { tabId: ui.shareTabId, sessionId: s.id, taskId: t.id } });
   copy(s.message);
 }
 

@@ -546,11 +546,109 @@
     if (!importBar.loadBtn.disabled) importBar.btn.disabled = !n;
   }
 
+  // ---------- 4. Helper card on Facebook's share dialog (sharer.php) ----------
+  // Shows which group to pick, copies the name and message, and records the result. The user picks the
+  // group and presses Post on Facebook; the card never touches Facebook's own controls.
+  const HELPER_CSS = `
+    .card { position: fixed; top: 16px; right: 16px; z-index: 2147483000; width: 340px; max-width: calc(100vw - 32px);
+      background: var(--bg); color: var(--text); border: 1px solid var(--border); border-radius: 14px;
+      box-shadow: 0 16px 40px rgb(0 0 0 / .22); display: grid; gap: 10px; padding: 14px; }
+    .top { display: flex; align-items: center; gap: 8px; }
+    .top .logo { color: var(--primary); display: grid; }
+    .top .logo svg { width: 22px; height: 22px; }
+    .top strong { flex: 1; font-size: 13px; }
+    .min { border: 0; background: var(--sub); border-radius: 6px; width: 28px; height: 28px; cursor: pointer; font-weight: 700; }
+    .label { font-size: 12px; color: var(--muted); }
+    .group { font-size: 16px; font-weight: 700; line-height: 1.3; word-break: break-word; }
+    ol { margin: 0; padding-left: 18px; font-size: 12px; color: var(--muted); display: grid; gap: 2px; }
+    .copies { display: flex; flex-wrap: wrap; gap: 6px; }
+    .results { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+    .ok { background: var(--ok); color: #fff; }
+    .warn-link { border: 0; background: none; color: var(--danger); font-weight: 600; font-size: 12px; cursor: pointer; justify-self: start; padding: 2px 0; }
+    .status { margin: 0; font-size: 12px; color: var(--muted); min-height: 1em; }
+    .note { margin: 0; padding: 8px 10px; border-radius: 8px; background: var(--sub); font-size: 13px; }
+    .pill { position: fixed; top: 16px; right: 16px; z-index: 2147483000; }`;
+  let helper = null;
+
+  async function refreshHelper() {
+    if (!location.pathname.startsWith('/sharer')) { helper?.host.remove(); helper = null; return; }
+    const st = await send({ type: 'helper-state' });
+    if (st.error || st.none) { helper?.host.remove(); helper = null; return; }
+    if (!helper) {
+      const { host, root } = shadowHost('gsp-helper', HELPER_CSS);
+      document.documentElement.append(host);
+      helper = { host, root, min: false };
+    }
+    drawHelper(st);
+  }
+
+  function drawHelper(st) {
+    const { root } = helper;
+    const status = el('p', { class: 'status', role: 'status' });
+    const copyBtn = (label, text) => el('button', { class: 'btn btn-sm', type: 'button', text: label, onclick: async () => {
+      try { await navigator.clipboard.writeText(text); status.textContent = `${label.replace('Copy ', '')} copied.`; }
+      catch { status.textContent = 'Could not copy. Select the text and copy it.'; }
+    } });
+    const result = (label, value, cls = '') => el('button', { class: `btn btn-sm ${cls}`, type: 'button', text: label, onclick: async (e) => {
+      for (const b of root.querySelectorAll('.results button')) b.disabled = true;
+      status.textContent = 'Saving…';
+      const r = await send({ type: 'helper-result', result: value });
+      if (r.error) { status.textContent = r.error; for (const b of root.querySelectorAll('.results button')) b.disabled = false; return; }
+      status.textContent = r.next ? 'Saved. Opening the next group…' : 'Saved.';
+      if (!r.next) refreshHelper();
+      e.target.blur();
+    } });
+    const logo = el('span', { class: 'logo' });
+    logo.innerHTML = ICON;
+    const title = `GroupShare · ${st.index} of ${st.total}`;
+
+    for (const n of [...root.children]) if (n.tagName !== 'STYLE') n.remove();
+    if (helper.min) {
+      root.append(el('div', { class: 'pill' }, el('button', { class: 'btn btn-sm btn-primary', type: 'button', text: `${title} ▾`,
+        onclick: () => { helper.min = false; refreshHelper(); } })));
+      return;
+    }
+
+    let body;
+    if (st.sessionStatus === 'paused') {
+      body = [el('p', { class: 'note', text: `Paused. ${st.pauseReason || ''} Resume in the GroupShare panel.` })];
+    } else if (st.sessionStatus !== 'running' || st.taskStatus !== 'awaiting_user') {
+      body = [el('p', { class: 'note', text: st.left ? 'This group is recorded. Continue in the GroupShare panel.' : `All done. ${plural(st.total, 'group')} handled. You can close this tab.` })];
+    } else {
+      body = [
+        el('div', {}, el('div', { class: 'label', text: 'Now sharing to' }), el('div', { class: 'group', text: st.groupName })),
+        el('ol', {}, el('li', { text: 'At the top of the dialog, change “Feed” to Group, then search this name and pick it.' }),
+          el('li', { text: 'Paste the message, then press Next and Post on Facebook.' }),
+          el('li', { text: 'Tap what happened below. The next group opens here.' })),
+        el('div', { class: 'copies' }, copyBtn('Copy group name', st.groupName),
+          st.message ? copyBtn('Copy message', st.message) : null,
+          st.firstComment ? copyBtn('Copy first comment', st.firstComment) : null),
+        el('div', { class: 'results' }, result('✓ Posted', 'submitted', 'ok'), result('Needs approval', 'pending_approval'),
+          result('It failed', 'failed'), result('Skip group', 'skipped')),
+        el('button', { class: 'warn-link', type: 'button', text: 'Facebook showed a warning: pause', onclick: async () => {
+          await send({ type: 'helper-warning' });
+          refreshHelper();
+        } }),
+      ];
+    }
+    const card = el('section', { class: 'card', role: 'region', 'aria-label': 'GroupShare Pro helper' },
+      el('div', { class: 'top' }, logo, el('strong', { text: title }),
+        el('button', { class: 'min', type: 'button', 'aria-label': 'Minimize', text: '–', onclick: () => { helper.min = true; drawHelper(st); } })),
+      ...body, status);
+    root.append(card);
+  }
+
+  // The side panel and this card can both record results: redraw when the queue changes.
+  chrome.storage.onChanged.addListener((changes, area) => {
+    if (area === 'local' && (changes.sessions || changes.shareTab) && location.pathname.startsWith('/sharer')) refreshHelper();
+  });
+
   // ---------- run ----------
   let timer = 0;
   const scan = () => { timer = 0; scanShareButtons(); updateImportBar(); };
   new MutationObserver(() => { if (!timer) timer = setTimeout(scan, 500); })
     .observe(document.documentElement, { childList: true, subtree: true });
   scan();
+  refreshHelper();
   console.info('[GroupShare Pro] Multi-Share is running on this page.');
 })();
