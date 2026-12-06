@@ -1,8 +1,8 @@
 // Holds no state of its own (MV3 workers get suspended): everything is read from and written to storage.
 import {
-  load, save, pauseAllRunning, pendingCount, prune, buildSession, startSession, importGroups, uid, STATUS,
+  load, save, pauseAllRunning, pendingCount, prune, buildSession, startSession, importGroups, groupsFor, uid, STATUS,
 } from '../lib/store.js';
-import { isCheckpointUrl, parsePostUrl } from '../lib/facebook.js';
+import { isCheckpointUrl, parsePostUrl, accountKey } from '../lib/facebook.js';
 
 // ---- Messages from the Multi-Share content script (content/multishare.js). Facebook pages are untrusted:
 // every field is validated here, and nothing in this handler posts anything.
@@ -36,16 +36,27 @@ chrome.windows.onRemoved.addListener(async (id) => {
 async function handle(msg, sender) {
   const state = await load();
   switch (msg?.type) {
-    case 'get-groups':
+    case 'account': {
+      // The active profile/Page, read by the content script from Facebook's own left menu. Name and link only.
+      const name = String(msg.name || '').trim().slice(0, 120);
+      const key = accountKey(msg.url);
+      if (!name) throw new Error('No account name.');
+      if (state.fbAccount?.key !== key || state.fbAccount?.name !== name) await save({ fbAccount: { key, name, seenAt: new Date().toISOString() } });
+      return { ok: true };
+    }
+    case 'get-groups': {
+      const acct = state.fbAccount;
       return {
-        groups: state.groups.map(({ id, name, eligibility, tags }) => ({ id, name, eligibility, tags: tags || [] })),
+        account: acct ? acct.name : null,
+        groups: (acct ? groupsFor(state, acct.key) : []).map(({ id, name, eligibility, tags }) => ({ id, name, eligibility, tags: tags || [] })),
         templates: state.templates.map(({ id, name, text }) => ({ id, name, text })),
         presets: state.presets.map(({ id, name, group_ids }) => ({ id, name, group_ids })),
-        identity: state.settings.defaultIdentity,
-        importedAt: state.settings.groupsImportedAt || null,
+        identity: acct ? acct.name : state.settings.defaultIdentity,
+        importedAt: (acct && state.syncedAt[acct.key]) || null,
         sync: state.syncStatus ? { running: state.syncStatus.running, found: state.syncStatus.found, error: state.syncStatus.error } : null,
         busy: state.sessions.some(isOpen),
       };
+    }
     case 'save-preset': {
       const name = String(msg.name || '').trim().slice(0, 60);
       if (!name) throw new Error('Give the preset a name.');
@@ -61,14 +72,13 @@ async function handle(msg, sender) {
       return { post: parsePostUrl(msg.url) };
     case 'import-groups': {
       const items = Array.isArray(msg.items) ? msg.items.slice(0, 5000) : [];
-      const added = importGroups(state, items);
-      await save({
-        ...(added.length ? { groups: [...state.groups, ...added] } : {}),
-        settings: { ...state.settings, groupsImportedAt: new Date().toISOString() },
-      });
+      const owner = state.fbAccount?.key;
+      if (!owner) throw new Error('Open your Facebook home page once so GroupShare knows which profile or Page you are using, then import again.');
+      const { groups, added } = importGroups(state, items, 'facebook import', owner);
+      await save({ groups, syncedAt: { ...state.syncedAt, [owner]: new Date().toISOString() } });
       const fromSync = state.syncStatus?.running && sender.tab?.windowId === state.syncStatus.windowId;
       if (fromSync) await save({ syncStatus: { ...state.syncStatus, found: items.length } });
-      return { added: added.length, total: state.groups.length + added.length, sync: fromSync };
+      return { added: added.length, total: groupsFor({ groups }, owner).length, sync: fromSync };
     }
     case 'sync-groups':
       return startSync(state);
@@ -83,7 +93,7 @@ async function handle(msg, sender) {
       if (!groupIds.length) throw new Error('Choose at least one group.');
       const post = { id: state.posts.find((p) => p.ref === parsed.ref)?.id || uid(), ...parsed, preview: '' };
       const session = buildSession(state, {
-        post, groupIds, identity: state.settings.defaultIdentity, message: String(msg.message || '').slice(0, 5000), firstComment: String(msg.firstComment || '').slice(0, 2000),
+        post, groupIds, identity: state.fbAccount?.name || state.settings.defaultIdentity, message: String(msg.message || '').slice(0, 5000), firstComment: String(msg.firstComment || '').slice(0, 2000),
         presetId: typeof msg.presetId === 'string' && state.presets.some((p) => p.id === msg.presetId) ? msg.presetId : null,
       });
       const queued = session.tasks.filter((t) => t.status === STATUS.READY).length;

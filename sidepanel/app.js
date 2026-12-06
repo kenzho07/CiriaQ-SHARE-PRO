@@ -14,6 +14,8 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ESC[c]);
 const badge = (status, label) => `<span class="badge b-${esc(status)}">${esc(label ?? STATUS_LABEL[status] ?? status)}</span>`;
 const fmt = (iso) => (iso ? new Date(iso).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) : 'Never');
 const groupById = (id) => S.groups.find((g) => g.id === id);
+// Groups of the Facebook profile/Page in use (each account keeps its own list); all groups until one is detected.
+const myGroups = () => store.groupsFor(S, S.fbAccount?.key);
 // What gets pasted into the group: the user's text ({group} filled in), then the post link (Facebook previews the post).
 const shareText = (s, g) => [store.fillTemplate(s.message, g?.name), postById(s.postId)?.url].filter(Boolean).join('\n\n');
 const clock = (ms) => { const t = Math.ceil(ms / 1000); return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`; };
@@ -94,7 +96,7 @@ const screens = {
     const allTasks = S.sessions.flatMap((s) => s.tasks);
     const count = (st) => allTasks.filter((t) => t.status === st).length;
     const metrics = [
-      ['Groups', S.groups.length], ['Presets', S.presets.length],
+      ['Groups', myGroups().length], ['Presets', S.presets.length],
       ['Active sessions', S.sessions.filter((s) => s.status === 'running' || s.status === 'paused').length],
       ['Submitted', count(STATUS.SUBMITTED) + count(STATUS.PENDING)], ['Failed', count(STATUS.FAILED)],
     ];
@@ -107,7 +109,7 @@ const screens = {
           <div class="row-between"><strong>Session in progress</strong>${badge(act.status)}</div>
           <p class="small muted">${store.stats(act).open} of ${act.tasks.length} groups left.${act.pauseReason ? ' ' + esc(act.pauseReason) : ''}</p>
           <button class="btn btn-sm" data-act="open-session" data-id="${act.id}">Continue session</button></div>` : ''}
-      ${!S.groups.length ? empty('Add the Facebook groups you share to. Everything stays on this computer.', 'go-groups', 'Add your first group') : ''}
+      ${!myGroups().length ? empty('Add the Facebook groups you share to. Everything stays on this computer.', 'go-groups', 'Add your first group') : ''}
       <section class="metrics" aria-label="Totals">${metrics.map(([l, v]) =>
         `<div class="card metric"><div class="value">${v}</div><div class="label">${l}</div></div>`).join('')}</section>
       <section class="stack"><h2 class="section-title">Recent sessions</h2>
@@ -170,21 +172,21 @@ const screens = {
     const d = draft();
     const sel = new Set(d.selection);
     const editing = ui.editPresetId && S.presets.find((p) => p.id === ui.editPresetId);
-    if (!S.groups.length) return `<h1 class="page-title">Choose groups</h1>${editing ? '' : steps(1)}${empty('You have no groups yet.', 'go-groups', 'Add groups')}`;
+    if (!myGroups().length) return `<h1 class="page-title">Choose groups</h1>${editing ? '' : steps(1)}${empty('You have no groups yet.', 'go-groups', 'Add groups')}`;
     return `
       <h1 class="page-title">${editing ? `Edit preset: ${esc(editing.name)}` : 'Choose groups'}</h1>${editing ? '' : steps(1)}
       ${!editing && S.presets.length ? `<div class="field"><label for="preset-pick">Load a preset</label>
         <select id="preset-pick" class="select" data-change="load-preset-select"><option value="">Choose…</option>
           ${S.presets.map((p) => `<option value="${p.id}" ${d.presetId === p.id ? 'selected' : ''}>${esc(p.name)} (${p.group_ids.length})</option>`).join('')}
         </select></div>` : ''}
-      ${store.allTags(S.groups).length ? `<div class="field"><span class="label">Add by tag</span><div class="row wrap">
-        ${store.allTags(S.groups).map((t) => `<button class="btn btn-sm" data-act="select-tag" data-tag="${esc(t)}">+ ${esc(t)}</button>`).join('')}</div></div>` : ''}
+      ${store.allTags(myGroups()).length ? `<div class="field"><span class="label">Add by tag</span><div class="row wrap">
+        ${store.allTags(myGroups()).map((t) => `<button class="btn btn-sm" data-act="select-tag" data-tag="${esc(t)}">+ ${esc(t)}</button>`).join('')}</div></div>` : ''}
       <div class="field"><label for="g-search">Search groups</label>
         <input id="g-search" class="input" type="search" data-filter="#g-list" placeholder="Name or link"></div>
       <div class="row-between wrap"><span class="small num" aria-live="polite"><strong>${sel.size}</strong> selected</span>
         <div class="row"><button class="btn btn-sm" data-act="select-eligible">Select all eligible</button>
           <button class="btn btn-sm btn-ghost" data-act="select-clear">Clear</button></div></div>
-      <ul id="g-list" class="list">${S.groups.map((g) => {
+      <ul id="g-list" class="list">${myGroups().map((g) => {
         const off = g.eligibility === 'unavailable';
         return `<li data-search="${esc((g.name + ' ' + g.url).toLowerCase())}">
           <label class="check"><input type="checkbox" data-change="toggle-group" value="${g.id}" ${sel.has(g.id) ? 'checked' : ''} ${off ? 'disabled' : ''}>
@@ -297,14 +299,15 @@ const screens = {
   groups() {
     const f = ui.eligFilter || '';
     const tag = (ui.tagFilter || '').toLowerCase();
-    const tags = store.allTags(S.groups);
+    const mine = myGroups();
+    const tags = store.allTags(mine);
     const gs = store.groupStats(S);
     const SORTS = {
       best: (a, b) => (gs.get(b.id).rate ?? -1) - (gs.get(a.id).rate ?? -1) || a.name.localeCompare(b.name),
       recent: (a, b) => (gs.get(b.id).last || '').localeCompare(gs.get(a.id).last || ''),
       name: (a, b) => a.name.localeCompare(b.name),
     };
-    const list = S.groups.filter((g) => (!f || g.eligibility === f) && (!tag || (g.tags || []).some((t) => t.toLowerCase() === tag)))
+    const list = mine.filter((g) => (!f || g.eligibility === f) && (!tag || (g.tags || []).some((t) => t.toLowerCase() === tag)))
       .sort(SORTS[ui.groupSort] || (() => 0));
     return `
       <h1 class="page-title">Groups</h1>
@@ -318,7 +321,8 @@ const screens = {
         <div class="row wrap"><button class="btn btn-primary" type="submit">Add group</button>
           <button class="btn" type="button" data-act="group-from-tab">Add the group open in this tab</button></div>
       </form>
-      ${S.groups.length ? `
+      ${S.fbAccount ? `<p class="small muted">Groups of <strong>${esc(S.fbAccount.name)}</strong>, the profile or Page open on Facebook.${S.groups.length > mine.length ? ` ${S.groups.length - mine.length} other group${S.groups.length - mine.length === 1 ? ' belongs' : 's belong'} to other accounts and ${S.groups.length - mine.length === 1 ? 'is' : 'are'} hidden.` : ''}</p>` : ''}
+      ${mine.length ? `
         <div class="filters"><div class="field"><label for="g-search2">Search</label>
             <input id="g-search2" class="input" type="search" data-filter="#g-manage"></div>
           <div class="field"><label for="g-filter">Eligibility</label>
@@ -523,12 +527,12 @@ const actions = {
   },
 
   async 'select-eligible'() {
-    draft().selection = S.groups.filter((g) => g.eligibility === 'eligible').map((g) => g.id);
+    draft().selection = myGroups().filter((g) => g.eligibility === 'eligible').map((g) => g.id);
     await commit({ draft: S.draft });
   },
   async 'select-tag'(el) {
     const tag = el.dataset.tag.toLowerCase();
-    const ids = S.groups.filter((g) => g.eligibility !== 'unavailable' && (g.tags || []).some((t) => t.toLowerCase() === tag)).map((g) => g.id);
+    const ids = myGroups().filter((g) => g.eligibility !== 'unavailable' && (g.tags || []).some((t) => t.toLowerCase() === tag)).map((g) => g.id);
     Object.assign(draft(), { selection: [...new Set([...draft().selection, ...ids])], presetId: null });
     await commit({ draft: S.draft });
     toast(`Added ${ids.length} group${ids.length === 1 ? '' : 's'} tagged “${el.dataset.tag}”.`);
@@ -704,10 +708,17 @@ async function setPost(input, ctx) {
 async function addGroup(url, name, source) {
   try {
     const g = parseGroupUrl(url);
-    if (S.groups.some((x) => x.ref === g.ref)) throw new Error('This group is already in your list.');
+    const owner = S.fbAccount?.key;
+    const known = S.groups.find((x) => x.ref === g.ref);
+    if (known && (!owner || (known.owners || []).includes(owner))) throw new Error('This group is already in your list.');
+    if (known) {
+      ui.groupError = null; ui.groupInput = null;
+      await commit({ groups: S.groups.map((x) => (x === known ? { ...x, owners: [...(x.owners || []), owner] } : x)) });
+      return toast(`Added “${known.name}”.`);
+    }
     const group = {
       id: store.uid(), name: (name || '').trim() || g.ref.slice(6), url: g.url, ref: g.ref, external_id: g.externalId,
-      source, eligibility: 'needs_review', last_verified_at: null, created_at: store.now(),
+      source, eligibility: 'needs_review', last_verified_at: null, created_at: store.now(), owners: owner ? [owner] : [],
     };
     ui.groupError = null; ui.groupInput = null;
     await commit({ groups: [...S.groups, group] });

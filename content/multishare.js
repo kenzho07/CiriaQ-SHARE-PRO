@@ -269,6 +269,12 @@
     const ctx = { root, dialog, data, postUrl, selected: new Set(), presetId: null, message: '', firstComment: '', query: '', step: 'groups' };
     picker.ctx = ctx;
     if (data.error) return dialog.replaceChildren(head(ctx, 'Multi-Share', ''), el('div', { class: 'scroll' }, el('p', { class: 'error', text: data.error })));
+    if (!data.account) {
+      return dialog.replaceChildren(head(ctx, 'Multi-Share', ''), el('div', { class: 'scroll' }, el('div', { class: 'empty' },
+        el('strong', { text: 'Which profile or Page are you using?' }),
+        el('p', { class: 'help', text: 'GroupShare keeps a separate group list for each profile and Page. Open your Facebook home page once so it can see which one is active, then press Multi-Share again.' }),
+        el('button', { class: 'btn btn-primary', type: 'button', text: 'Open Facebook home', onclick: () => window.open('https://www.facebook.com/', '_blank', 'noopener') }))));
+    }
     // Load groups automatically the first time, and refresh a list older than a day.
     const stale = !data.importedAt || Date.now() - Date.parse(data.importedAt) > 864e5;
     if ((!data.groups.length || stale) && !data.sync?.running) syncGroups(ctx);
@@ -311,7 +317,7 @@
     const total = data.groups.length;
     const syncing = !!data.sync?.running;
     const subtitle = syncing ? `Loading your groups from Facebook… ${plural(Math.max(data.sync.found, total), 'group')} so far`
-      : `${plural(total, 'group')} saved · ${ago(data.importedAt)}`;
+      : `${plural(total, 'group')} for ${data.account} · ${ago(data.importedAt)}`;
     const syncBtn = el('button', { class: 'btn btn-sm', type: 'button', disabled: syncing, title: 'Reload your groups from Facebook',
       text: syncing ? 'Syncing…' : '↻ Sync', onclick: () => syncGroups(ctx) });
     const syncNote = data.sync?.error ? el('p', { class: 'note warn', text: data.sync.error })
@@ -598,9 +604,22 @@
     if (!importBar.loadBtn.disabled) importBar.btn.disabled = !n;
   }
 
+  // ---------- 4. Which profile or Page is active ----------
+  // On the home feed, the first link in Facebook's left "Shortcuts" menu is the profile or Page you are using.
+  // Its link and name are sent to the worker so each account sees only its own groups. Nothing else is read.
+  let lastAccount = '';
+  function detectAccount() {
+    const nav = [...document.querySelectorAll('[role="navigation"][aria-label]')].find((n) => /shortcut/i.test(n.getAttribute('aria-label')));
+    const a = nav?.querySelector('a[href]');
+    const name = a?.textContent.trim();
+    if (!name || !FB_ORIGIN.test(a.href) || a.href + '|' + name === lastAccount) return;
+    lastAccount = a.href + '|' + name;
+    send({ type: 'account', url: a.href, name });
+  }
+
   // ---------- run ----------
   let timer = 0;
-  const scan = () => { timer = 0; scanShareButtons(); updateImportBar(); };
+  const scan = () => { timer = 0; detectAccount(); scanShareButtons(); updateImportBar(); };
   new MutationObserver(() => { if (!timer) timer = setTimeout(scan, 500); })
     .observe(document.documentElement, { childList: true, subtree: true });
   scan();

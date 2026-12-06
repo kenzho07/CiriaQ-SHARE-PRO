@@ -1,7 +1,7 @@
 // Run: node --test test/
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { parsePostUrl, parseGroupUrl, sharerUrl, isCheckpointUrl } from '../lib/facebook.js';
+import { parsePostUrl, parseGroupUrl, sharerUrl, isCheckpointUrl, accountKey } from '../lib/facebook.js';
 import * as store from '../lib/store.js';
 
 test('post URLs: supported forms normalize, tracking params dropped', () => {
@@ -122,7 +122,7 @@ test('CSV escapes quotes/commas and neutralizes formulas', () => {
 
 test('importGroups: valid, new, named groups only', () => {
   const st = state();
-  const added = store.importGroups(st, [
+  const { added } = store.importGroups(st, [
     { url: 'https://www.facebook.com/groups/a/', name: 'Already saved' },
     { url: 'https://www.facebook.com/groups/Muntinlupa.Serbisyo/?ref=x', name: '  Muntinlupa Serbisyo at Sumbong ' },
     { url: 'https://www.facebook.com/groups/muntinlupa.serbisyo/', name: 'dup in same batch' },
@@ -179,4 +179,24 @@ test('pacing and daily count', () => {
   assert.equal(store.waitMs(st, at + 200000), 0);
   st.settings.paceMinutes = 0;
   assert.equal(store.waitMs(st, at), 0);
+});
+
+test('accounts: each profile/Page keeps its own groups', () => {
+  assert.equal(accountKey('https://www.facebook.com/profile.php?id=6155&ref=x'), 'id:6155');
+  assert.equal(accountKey('https://www.facebook.com/MuntinlupaSerbisyo/?ref=bookmarks'), 'u:muntinlupaserbisyo');
+  assert.throws(() => accountKey('https://www.facebook.com/groups/'), /Not a profile/);
+  assert.throws(() => accountKey('https://evil.com/me'), /Only facebook/);
+
+  let st = state();
+  st.groups = [{ id: 'g1', ref: 'group:a', name: 'A', tags: ['x'] }]; // saved before accounts existed: no owners
+  assert.equal(store.groupsFor(st, 'u:page1').length, 0, 'unowned groups are hidden once an account is known');
+  let r = store.importGroups(st, [{ url: 'https://www.facebook.com/groups/a/', name: 'A' }, { url: 'https://www.facebook.com/groups/b/', name: 'B' }], 'facebook import', 'u:page1');
+  st = { ...st, groups: r.groups };
+  assert.deepEqual(store.groupsFor(st, 'u:page1').map((g) => g.name), ['A', 'B']);
+  assert.deepEqual(st.groups[0].tags, ['x'], 're-synced group keeps its tags');
+  r = store.importGroups(st, [{ url: 'https://www.facebook.com/groups/b/', name: 'B' }], 'facebook import', 'u:page2');
+  st = { ...st, groups: r.groups };
+  assert.deepEqual(store.groupsFor(st, 'u:page2').map((g) => g.name), ['B']);
+  assert.equal(store.groupsFor(st, 'u:page1').length, 2, 'the other account still has its groups');
+  assert.equal(r.added.length, 0);
 });
