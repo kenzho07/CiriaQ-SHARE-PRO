@@ -19,6 +19,12 @@
     + '<circle cx="6" cy="12" r="2.6" fill="currentColor" stroke="none"/><circle cx="18" cy="5.5" r="2" fill="currentColor" stroke="none"/>'
     + '<circle cx="18" cy="12" r="2" fill="currentColor" stroke="none"/><circle cx="18" cy="18.5" r="2" fill="currentColor" stroke="none"/>'
     + '<path d="M8 11 16 6.5M8.5 12H16M8 13l8 4.5"/></svg>';
+  // Full-colour "Hub G" brand mark for the picker header (same geometry as assets/icons, see scripts/make-icons.mjs).
+  const LOGO = '<svg viewBox="0 0 128 128" aria-hidden="true"><rect width="128" height="128" rx="28" fill="#1D4ED8"/>'
+    + '<path d="M69.9 30.52A34 34 0 1 0 97.67 68.73H62" fill="none" stroke="#fff" stroke-width="15" stroke-linecap="round" stroke-linejoin="round"/>'
+    + '<path d="M62 68.73 85.25 32.5M62 68.73 98.71 48.54" stroke="#FACC15" stroke-width="5" stroke-linecap="round"/>'
+    + '<circle cx="85.25" cy="32.5" r="7" fill="#FACC15"/><circle cx="98.71" cy="48.54" r="7" fill="#FACC15"/>'
+    + '<circle cx="62" cy="68.73" r="9.5" fill="#FACC15" stroke="#1D4ED8" stroke-width="3"/></svg>';
 
   async function send(msg) {
     try { return (await chrome.runtime.sendMessage(msg)) || { error: 'GroupShare Pro did not answer.' }; }
@@ -305,7 +311,7 @@
 
   function head(ctx, title, sub, extra) {
     const logo = el('span', { class: 'logo' });
-    logo.innerHTML = ICON;
+    logo.innerHTML = LOGO; // static markup, no page data
     return el('header', {}, logo,
       el('div', { class: 'ttl' }, el('h2', { id: 'gsp-title', text: title }), sub ? el('div', { class: 'sub', text: sub }) : null),
       extra, el('button', { class: 'x', type: 'button', 'aria-label': 'Close', text: '×', onclick: closePicker }));

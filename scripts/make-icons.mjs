@@ -1,4 +1,4 @@
-// Generates assets/icons/icon{16,48,128}.png (blue tile, white "share to many" mark) with no dependencies.
+// Generates assets/icons/icon{16,48,128}.png (the "Hub G" mark) with no dependencies.
 // Run: node scripts/make-icons.mjs
 import { writeFileSync, mkdirSync } from 'node:fs';
 import { deflateSync } from 'node:zlib';
@@ -16,24 +16,30 @@ const chunk = (type, data) => {
   return Buffer.concat([len, td, c]);
 };
 
-// Shape in a 0..1 unit square: one source dot on the left, three target dots on the right, joined by lines.
-const src = [0.3, 0.5], targets = [[0.72, 0.27], [0.72, 0.5], [0.72, 0.73]];
+// "Hub G" on a 128 grid (same geometry as LOGO in content/multishare.js): a white G whose crossbar
+// ends in a yellow hub that sends two spokes to the groups in the G's open gap.
+const BLUE = [29, 78, 216], WHITE = [255, 255, 255], YELLOW = [250, 204, 21];
+const C = 64, R = 34, HUB = [62, 68.73];
+const ring = (deg) => [C + R * Math.cos(deg * Math.PI / 180), C + R * Math.sin(deg * Math.PI / 180)];
+const END = ring(8), START = ring(-80), DOTS = [[85.25, 32.5], [98.71, 48.54]];
 const segDist = (p, a, b) => {
   const [dx, dy] = [b[0] - a[0], b[1] - a[1]];
   const t = Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / (dx * dx + dy * dy)));
   return Math.hypot(p[0] - a[0] - t * dx, p[1] - a[1] - t * dy);
 };
-function sample(x, y) {
-  const r = 0.2, inTile = (() => { // rounded square
-    const qx = Math.max(Math.abs(x - 0.5) - (0.5 - r), 0), qy = Math.max(Math.abs(y - 0.5) - (0.5 - r), 0);
-    return Math.hypot(qx, qy) <= r;
-  })();
-  if (!inTile) return null;
-  const p = [x, y];
-  const white = Math.hypot(x - src[0], y - src[1]) < 0.1
-    || targets.some((t) => Math.hypot(x - t[0], y - t[1]) < 0.075)
-    || targets.some((t) => segDist(p, src, t) < 0.03);
-  return white ? [255, 255, 255] : [37, 99, 235];
+const near = (p, q, r) => Math.hypot(p[0] - q[0], p[1] - q[1]) <= r;
+function sample(u, v) {
+  const x = u * 128, y = v * 128, p = [x, y], rr = 28;
+  const qx = Math.max(Math.abs(x - 64) - (64 - rr), 0), qy = Math.max(Math.abs(y - 64) - (64 - rr), 0);
+  if (Math.hypot(qx, qy) > rr) return null;
+  const hub = Math.hypot(x - HUB[0], y - HUB[1]);
+  if (hub <= 8) return YELLOW;
+  if (hub <= 11) return BLUE; // ring that separates the hub from the G
+  if (DOTS.some((d) => near(p, d, 7) || segDist(p, HUB, d) <= 2.5)) return YELLOW;
+  const ang = Math.atan2(y - C, x - C) * 180 / Math.PI;
+  const onRing = Math.abs(Math.hypot(x - C, y - C) - R) <= 7.5 && !(ang > -80 && ang < 8);
+  if (onRing || near(p, START, 7.5) || near(p, END, 7.5) || segDist(p, END, HUB) <= 7.5) return WHITE;
+  return BLUE;
 }
 
 function png(size) {
