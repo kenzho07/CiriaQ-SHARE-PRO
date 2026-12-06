@@ -370,6 +370,7 @@ const screens = {
           <input id="st-id" class="input" data-change="setting" data-key="defaultIdentity" value="${esc(s.defaultIdentity)}"></div>
         ${chk('duplicateProtection', 'Duplicate protection', 'Skip groups that already got this post from the same identity.')}
         ${chk('confirmBeforeStart', 'Confirm before starting a session')}
+        ${chk('autoNext', 'Open the next group automatically', 'After you record a result, the next group’s share dialog opens and the message is copied. You still post each one.')}
         ${chk('notifications', 'Notifications', 'Tell me when a session pauses because of a Facebook security check.')}
         <div class="field"><label for="st-ret">Keep history for</label><select id="st-ret" class="select" data-change="setting" data-key="historyRetentionDays">
           ${[30, 90, 180, 365].map((d) => `<option value="${d}" ${+s.historyRetentionDays === d ? 'selected' : ''}>${d} days</option>`).join('')}</select></div>
@@ -417,8 +418,22 @@ async function updateSession(id, fn, action, taskId, details) {
   await commit({ sessions, logs });
 }
 const progressSession = () => S.sessions.find((x) => x.id === ui.sessionId) || activeSession();
-const taskAct = (to, action, details) => (el) =>
-  updateSession(progressSession().id, (s) => store.transition(s, el.dataset.id, to, details), action, el.dataset.id, details);
+const OUTCOMES = new Set([STATUS.SUBMITTED, STATUS.PENDING, STATUS.FAILED, STATUS.SKIPPED]);
+const taskAct = (to, action, details) => async (el) => {
+  const id = progressSession().id;
+  await updateSession(id, (s) => store.transition(s, el.dataset.id, to, details), action, el.dataset.id, details);
+  // Auto-next: once a group has its result, open the next group's share dialog. The user still posts it.
+  const s = S.sessions.find((x) => x.id === id);
+  const next = s?.status === 'running' && store.currentTask(s);
+  if (S.settings.autoNext && OUTCOMES.has(to) && next) await openShare(s, next);
+};
+
+async function openShare(s, t) {
+  if (t.status === STATUS.READY) await updateSession(s.id, (x) => store.transition(x, t.id, STATUS.AWAITING), 'opened share dialog', t.id);
+  if (ui.shareTabId) chrome.tabs.remove(ui.shareTabId).catch(() => {}); // close the previous group's dialog tab
+  ui.shareTabId = (await chrome.tabs.create({ url: sharerUrl(postById(s.postId).url) })).id;
+  copy(s.message);
+}
 
 // ---------- actions ----------
 const actions = {
@@ -496,10 +511,7 @@ const actions = {
 
   async 'open-share'(el) {
     const s = progressSession();
-    const t = s.tasks.find((x) => x.id === el.dataset.id);
-    if (t.status === STATUS.READY) await updateSession(s.id, (x) => store.transition(x, t.id, STATUS.AWAITING), 'opened share dialog', t.id);
-    await chrome.tabs.create({ url: sharerUrl(postById(s.postId).url) });
-    copy(s.message);
+    await openShare(s, s.tasks.find((x) => x.id === el.dataset.id));
   },
   'copy-msg': () => copy(progressSession().message),
   async 'copy-comment'() {
