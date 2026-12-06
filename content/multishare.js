@@ -371,10 +371,21 @@
       btn.addEventListener('click', () => { selected.has(g.id) ? selected.delete(g.id) : selected.add(g.id); ctx.presetId = null; sync(); });
       const li = el('li', {}, avatar(g.name),
         el('span', { class: 'gname', title: g.name }, g.name, off ? el('small', { text: 'Marked unavailable' }) : null), btn);
-      li.dataset.search = g.name.toLowerCase();
+      li.dataset.search = [g.name, ...g.tags].join(' ').toLowerCase();
       return { li, btn, g, off };
     });
     const visible = () => rows.filter((r) => !r.li.hidden && !r.off);
+    const tagMap = new Map(); // first spelling of each tag wins, as in the panel
+    for (const t of data.groups.flatMap((g) => g.tags)) if (!tagMap.has(t.toLowerCase())) tagMap.set(t.toLowerCase(), t);
+    const tagNames = [...tagMap.values()].sort((a, b) => a.localeCompare(b));
+    const tagRow = tagNames.length ? el('div', { class: 'chips', 'aria-label': 'Add groups by tag' }, ...tagNames.map((t) => el('button', {
+      class: 'btn btn-sm tint', type: 'button', text: `+ ${t}`, title: `Add every group tagged “${t}”`,
+      onclick: () => {
+        for (const r of rows) if (!r.off && r.g.tags.some((x) => x.toLowerCase() === t.toLowerCase())) selected.add(r.g.id);
+        ctx.presetId = null;
+        sync();
+      },
+    }))) : null;
 
     function loadPreset(p) {
       selected.clear();
@@ -417,7 +428,7 @@
     dialog.replaceChildren(
       head(ctx, 'Select Groups To Share With', subtitle, el('div', { class: 'row' }, syncBtn, presetsBtn)), menu,
       el('div', { class: 'scroll' },
-        search, syncNote,
+        search, tagRow, syncNote,
         data.busy ? el('p', { class: 'note warn', text: 'A sharing session is already in progress. Finish or stop it in the GroupShare panel first.' }) : null,
         el('div', { class: 'row' }, count, el('div', { class: 'row' },
           el('button', { class: 'btn btn-sm tint', type: 'button', text: '☑ Select all', onclick: () => { for (const r of visible()) selected.add(r.g.id); ctx.presetId = null; sync(); } }),
@@ -439,6 +450,12 @@
     const url = el('input', { class: 'field', type: 'url', value: ctx.postUrl, placeholder: 'https://www.facebook.com/…/posts/…' });
     const text = el('textarea', { class: 'field', maxlength: '5000', placeholder: 'What’s on your mind?' });
     text.value = ctx.message;
+    const tpl = data.templates.length ? el('select', { class: 'field', 'aria-label': 'Use a template' },
+      el('option', { value: '', text: 'Use a template…' }), ...data.templates.map((t) => el('option', { value: t.id, text: t.name }))) : null;
+    tpl?.addEventListener('change', () => {
+      const t = data.templates.find((x) => x.id === tpl.value);
+      if (t) { text.value = t.text; text.focus(); }
+    });
     const comment = el('textarea', { class: 'field', maxlength: '2000', placeholder: 'Added as a comment under each post that goes live', style: 'min-height:64px' });
     comment.value = ctx.firstComment;
     const err = el('p', { class: 'error', role: 'alert' });
@@ -469,7 +486,8 @@
           el('p', { class: 'help', style: 'margin-top:8px', text: names.join(' · ') })),
         el('label', { class: 'f' }, 'Post link', url,
           el('span', { class: 'help', text: ctx.postUrl ? 'Detected from this post.' : 'Couldn’t read this post’s link. Use the post’s ··· menu → Copy link, and paste it here.' })),
-        el('label', { class: 'f' }, el('span', {}, 'Post text ', el('em', { text: '— optional' })), text),
+        el('label', { class: 'f' }, el('span', {}, 'Post text ', el('em', { text: '— optional' })), tpl, text,
+          el('span', { class: 'help', text: 'Write {group} to put each group’s name in, e.g. “Hi mga ka-{group}!”.' })),
         el('label', { class: 'f' }, el('span', {}, 'First comment ', el('em', { text: '— optional' })), comment,
           el('span', { class: 'help', text: 'GroupShare copies it for you after each share goes live, so you can paste it as the first comment. Skip it for groups that hold posts for admin approval.' })),
         el('p', { class: 'note', text: `Next: in the GroupShare panel, open each group (your text and the post link are copied), paste, post, and mark the result. Posting as ${data.identity}. Nothing is posted automatically.` }),

@@ -142,3 +142,41 @@ test('startSession: reuses a known post and logs the start', () => {
   assert.equal(patch.sessions[0].status, 'running');
   assert.equal(patch.logs[0].action, 'started');
 });
+
+test('templates and tags', () => {
+  assert.equal(store.fillTemplate('Hi mga ka-{group}! {group}', 'Putatan'), 'Hi mga ka-Putatan! Putatan');
+  assert.equal(store.fillTemplate('', 'X'), '');
+  assert.deepEqual(store.parseTags(' Alabang, putatan ,alabang,, Buy  & Sell'), ['Alabang', 'putatan', 'Buy & Sell']);
+  assert.deepEqual(store.allTags([{ tags: ['b', 'A'] }, { tags: ['a'] }, {}]), ['A', 'b']);
+});
+
+test('groupStats: accepted rate per group, duplicates not counted as skips', () => {
+  const st = state();
+  st.sessions.push({ id: 's', tasks: [
+    { groupId: 'g1', status: 'submitted', submittedAt: '2026-12-01T10:00:00Z' },
+    { groupId: 'g1', status: 'failed' },
+    { groupId: 'g1', status: 'pending_approval', submittedAt: '2026-12-02T10:00:00Z' },
+    { groupId: 'g2', status: 'skipped', duplicateOf: {} },
+  ] });
+  const m = store.groupStats(st);
+  assert.deepEqual(m.get('g1'), { posted: 1, pending: 1, failed: 1, skipped: 0, last: '2026-12-02T10:00:00Z', rate: 2 / 3 });
+  assert.equal(m.get('g2').rate, null);
+  assert.equal(m.get('g2').skipped, 0);
+});
+
+test('pacing and daily count', () => {
+  const st = state();
+  const at = Date.parse('2026-12-06T12:00:00');
+  st.settings.paceMinutes = 3;
+  assert.equal(store.waitMs(st, at), 0, 'no shares yet: no wait');
+  st.sessions.push({ id: 's', tasks: [
+    { groupId: 'g1', status: 'submitted', submittedAt: new Date(at - 60000).toISOString() },
+    { groupId: 'g2', status: 'submitted', submittedAt: new Date(at - 2 * 864e5).toISOString() },
+    { groupId: 'g2', status: 'failed', submittedAt: null },
+  ] });
+  assert.equal(store.shareActivity(st, at).today, 1);
+  assert.equal(store.waitMs(st, at), 120000);
+  assert.equal(store.waitMs(st, at + 200000), 0);
+  st.settings.paceMinutes = 0;
+  assert.equal(store.waitMs(st, at), 0);
+});

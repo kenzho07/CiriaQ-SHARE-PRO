@@ -14,6 +14,10 @@ Chrome extension (Manifest V3, vanilla JS, no build step) that organizes sharing
   2. *Share to Multiple Groups*: post link, optional **post text** and optional **first comment**.
   3. The groups go to the GroupShare queue; **Open GroupShare panel** walks through them. The panel copies the first comment for you after each share.
 - **Posting in each group:** the panel opens the group's own page and copies your text plus the post link. Click **Write something…**, paste, wait for Facebook's preview of the post, and press **Post**. Because you post from inside the group, it lands in that group (Facebook's share window would start on your own Feed instead).
+- **Message templates:** save a message as a template (Share screen → *Save as template*) and pick it in the panel or the Multi-Share picker. `{group}` becomes each group's name, e.g. "Hi mga ka-{group}!". Manage them under Presets.
+- **Group tags and rules:** in Groups, press *Edit* on a group to give it tags (e.g. *Putatan, Buy & Sell*) and rules notes (e.g. *weekends only*). Add whole tags at once when choosing groups; the rules show in the panel before you open that group.
+- **Group performance:** each group shows posted / pending / failed counts, its accepted rate and last share. Sort by *Best accepted first* to find the groups worth keeping.
+- **Safe pacing and daily limit** (Settings): after each share the next group waits (default 3 minutes, with a countdown) and opens by itself if auto-next is on. Past the daily limit (default 20) GroupShare warns you and stops opening groups by itself.
 - Not seeing the button? Reload the extension in `chrome://extensions`, refresh Facebook, and check the page console (F12) for `[GroupShare Pro]` lines.
 - If the post's link can't be read (Facebook often hides it until you hover the time), paste it from the post's ··· menu → Copy link.
 

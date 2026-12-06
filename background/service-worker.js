@@ -38,7 +38,8 @@ async function handle(msg, sender) {
   switch (msg?.type) {
     case 'get-groups':
       return {
-        groups: state.groups.map(({ id, name, eligibility }) => ({ id, name, eligibility })),
+        groups: state.groups.map(({ id, name, eligibility, tags }) => ({ id, name, eligibility, tags: tags || [] })),
+        templates: state.templates.map(({ id, name, text }) => ({ id, name, text })),
         presets: state.presets.map(({ id, name, group_ids }) => ({ id, name, group_ids })),
         identity: state.settings.defaultIdentity,
         importedAt: state.settings.groupsImportedAt || null,

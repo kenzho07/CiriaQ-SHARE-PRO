@@ -14,8 +14,10 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ESC[c]);
 const badge = (status, label) => `<span class="badge b-${esc(status)}">${esc(label ?? STATUS_LABEL[status] ?? status)}</span>`;
 const fmt = (iso) => (iso ? new Date(iso).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) : 'Never');
 const groupById = (id) => S.groups.find((g) => g.id === id);
-// What gets pasted into the group: the user's text, then the post link (Facebook turns it into a preview of the post).
-const shareText = (s) => [s.message, postById(s.postId)?.url].filter(Boolean).join('\n\n');
+// What gets pasted into the group: the user's text ({group} filled in), then the post link (Facebook previews the post).
+const shareText = (s, g) => [store.fillTemplate(s.message, g?.name), postById(s.postId)?.url].filter(Boolean).join('\n\n');
+const clock = (ms) => { const t = Math.ceil(ms / 1000); return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`; };
+const atDailyLimit = () => +S.settings.dailyLimit > 0 && store.shareActivity(S).today >= +S.settings.dailyLimit;
 const postById = (id) => S.posts.find((p) => p.id === id) || (S.draft?.post?.id === id ? S.draft.post : null);
 const draft = () => (S.draft ||= store.newDraft(S.settings));
 const activeSession = () => S.sessions.find((s) => s.status === 'running' || s.status === 'paused');
@@ -146,10 +148,14 @@ const screens = {
           <a class="post-url" href="${esc(p.url)}" target="_blank" rel="noopener">${esc(p.url)}</a>
         </section>
         <section class="card stack">
+          ${S.templates.length ? `<div class="field"><label for="tpl">Use a template</label>
+            <select id="tpl" class="select" data-change="use-template"><option value="">Choose…</option>
+              ${S.templates.map((t) => `<option value="${t.id}">${esc(t.name)}</option>`).join('')}</select></div>` : ''}
           <div class="field"><div class="row-between"><label for="msg">Message (optional)</label>
             <span id="msg-count" class="small muted num">${d.message.length} / 5000</span></div>
             <textarea id="msg" class="textarea" maxlength="5000" data-input="message" placeholder="Say something about this post…">${esc(d.message)}</textarea>
-            <p class="help">Copied for you to paste into Facebook’s share box.</p></div>
+            <p class="help">Copied with the post link for you to paste in each group. Write <strong>{group}</strong> to put the group’s name in, e.g. “Hi mga ka-{group}!”.</p>
+            <div class="row"><button class="btn btn-sm" type="button" data-act="save-template">Save as template</button></div></div>
           <div class="field"><label for="first-comment">First comment (optional)</label>
             <textarea id="first-comment" class="textarea" maxlength="2000" data-input="firstComment" placeholder="Added as a comment under each post that goes live">${esc(d.firstComment || '')}</textarea>
             <p class="help">After each share goes live, copy it here and paste it as the first comment.</p></div>
@@ -171,6 +177,8 @@ const screens = {
         <select id="preset-pick" class="select" data-change="load-preset-select"><option value="">Choose…</option>
           ${S.presets.map((p) => `<option value="${p.id}" ${d.presetId === p.id ? 'selected' : ''}>${esc(p.name)} (${p.group_ids.length})</option>`).join('')}
         </select></div>` : ''}
+      ${store.allTags(S.groups).length ? `<div class="field"><span class="label">Add by tag</span><div class="row wrap">
+        ${store.allTags(S.groups).map((t) => `<button class="btn btn-sm" data-act="select-tag" data-tag="${esc(t)}">+ ${esc(t)}</button>`).join('')}</div></div>` : ''}
       <div class="field"><label for="g-search">Search groups</label>
         <input id="g-search" class="input" type="search" data-filter="#g-list" placeholder="Name or link"></div>
       <div class="row-between wrap"><span class="small num" aria-live="polite"><strong>${sel.size}</strong> selected</span>
@@ -232,23 +240,30 @@ const screens = {
     const g = cur && groupById(cur.groupId);
     const pct = st.total ? Math.round((st.done / st.total) * 100) : 0;
     const open = s.status === 'running' || s.status === 'paused';
+    const wait = cur?.status === STATUS.READY ? store.waitMs(S) : 0;
+    const today = store.shareActivity(S).today;
+    const limit = +S.settings.dailyLimit;
     return `
       <div class="row-between"><h1 class="page-title">Session</h1>${badge(s.status)}</div>
       <p class="post-url muted">${esc(post?.url)}</p>
       ${s.pauseReason ? `<div class="callout warn" role="alert"><strong>Paused</strong><p class="small">${esc(s.pauseReason)}</p></div>` : ''}
       <div class="stack"><div class="bar" role="progressbar" aria-label="Session progress" aria-valuemin="0" aria-valuemax="${st.total}" aria-valuenow="${st.done}"><span style="width:${pct}%"></span></div>
         <section class="metrics" aria-label="Session totals">
-          ${[['Total', st.total], ['Submitted', st.submitted + st.pending_approval], ['Left', st.open], ['Awaiting you', st.awaiting_user], ['Failed', st.failed], ['Skipped', st.skipped + st.cancelled]]
+          ${[['Total', st.total], ['Submitted', st.submitted + st.pending_approval], ['Left', st.open], ['Shared today', limit ? `${today} / ${limit}` : today], ['Failed', st.failed], ['Skipped', st.skipped + st.cancelled]]
             .map(([l, v]) => `<div class="card metric"><div class="value">${v}</div><div class="label">${l}</div></div>`).join('')}
         </section></div>
       ${cur ? `<section class="card current stack" aria-label="Current group">
           <div class="row-between"><span class="section-title">Now sharing to</span>${badge(cur.status)}</div>
           <strong>${esc(g?.name)}</strong>
+          ${g?.notes ? `<div class="callout"><span class="label">Group rules</span><p class="small quote">${esc(g.notes)}</p></div>` : ''}
           ${cur.status === STATUS.READY ? `
+            ${limit && today >= limit ? `<div class="callout warn" role="alert"><strong>Daily limit reached</strong>
+              <p class="small">You shared to ${today} groups today (your limit is ${limit}). Sharing a lot in one day can get your account limited. Continue tomorrow, or open the group anyway.</p></div>` : ''}
+            ${wait ? `<p class="small" aria-live="polite">Safe pacing: next group in <strong id="pace-left" class="num">${clock(wait)}</strong>${ui.autoOpen === cur.id ? ', then it opens by itself' : ''}.</p>` : ''}
             <ol class="steps-text small"><li>Open the group (your text and the post link are copied).</li>
               <li>In the group, click <strong>Write something…</strong>, paste (Ctrl+V), wait for the post preview, and press <strong>Post</strong>.</li>
               <li>Come back here and record what happened.</li></ol>
-            <div class="row wrap"><button class="btn btn-primary" data-act="open-share" data-id="${cur.id}">Open group</button>
+            <div class="row wrap"><button class="btn btn-primary" data-act="open-share" data-id="${cur.id}" ${wait ? 'disabled' : ''}>Open group</button>
               <button class="btn btn-ghost" data-act="task-skip" data-id="${cur.id}">Skip group</button></div>`
           : ui.failing === cur.id ? `
             <div class="field"><label for="fail-reason">What went wrong?</label>
@@ -281,7 +296,16 @@ const screens = {
 
   groups() {
     const f = ui.eligFilter || '';
-    const list = S.groups.filter((g) => !f || g.eligibility === f);
+    const tag = (ui.tagFilter || '').toLowerCase();
+    const tags = store.allTags(S.groups);
+    const gs = store.groupStats(S);
+    const SORTS = {
+      best: (a, b) => (gs.get(b.id).rate ?? -1) - (gs.get(a.id).rate ?? -1) || a.name.localeCompare(b.name),
+      recent: (a, b) => (gs.get(b.id).last || '').localeCompare(gs.get(a.id).last || ''),
+      name: (a, b) => a.name.localeCompare(b.name),
+    };
+    const list = S.groups.filter((g) => (!f || g.eligibility === f) && (!tag || (g.tags || []).some((t) => t.toLowerCase() === tag)))
+      .sort(SORTS[ui.groupSort] || (() => 0));
     return `
       <h1 class="page-title">Groups</h1>
       <form class="card stack" data-form="add-group" novalidate>
@@ -299,15 +323,25 @@ const screens = {
             <input id="g-search2" class="input" type="search" data-filter="#g-manage"></div>
           <div class="field"><label for="g-filter">Eligibility</label>
             <select id="g-filter" class="select" data-change="elig-filter"><option value="">All</option>
-              ${Object.entries(ELIGIBILITY).map(([k, v]) => `<option value="${k}" ${f === k ? 'selected' : ''}>${v}</option>`).join('')}</select></div></div>
+              ${Object.entries(ELIGIBILITY).map(([k, v]) => `<option value="${k}" ${f === k ? 'selected' : ''}>${v}</option>`).join('')}</select></div>
+          <div class="field"><label for="g-tag">Tag</label>
+            <select id="g-tag" class="select" data-change="tag-filter"><option value="">All</option>
+              ${tags.map((t) => `<option value="${esc(t)}" ${tag === t.toLowerCase() ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select></div>
+          <div class="field"><label for="g-sort">Sort</label>
+            <select id="g-sort" class="select" data-change="group-sort">
+              ${[['', 'Date added'], ['best', 'Best accepted first'], ['recent', 'Recently shared'], ['name', 'Name']]
+                .map(([k, v]) => `<option value="${k}" ${(ui.groupSort || '') === k ? 'selected' : ''}>${v}</option>`).join('')}</select></div></div>
         <p class="help">Group membership doesn’t guarantee you can share there. Open a group to check, then set its eligibility. That records it as verified.</p>
-        <ul id="g-manage" class="list">${list.map((g) => `
-          <li data-search="${esc((g.name + ' ' + g.url).toLowerCase())}">
+        <ul id="g-manage" class="list">${list.map((g) => ui.editGroupId === g.id ? groupEditor(g) : `
+          <li data-search="${esc([g.name, g.url, ...(g.tags || []), g.notes || ''].join(' ').toLowerCase())}">
             <div class="main"><a class="name truncate" href="${esc(g.url)}" target="_blank" rel="noopener">${esc(g.name)}</a>
-              <span class="small muted">Verified: ${fmt(g.last_verified_at)}</span></div>
+              <span class="small muted">${statLine(gs.get(g.id))}</span>
+              ${(g.tags || []).length ? `<span class="tags">${g.tags.map((t) => `<span class="tag">${esc(t)}</span>`).join('')}</span>` : ''}
+              ${g.notes ? `<span class="small truncate" title="${esc(g.notes)}">Rules: ${esc(g.notes)}</span>` : ''}</div>
             <label class="visually-hidden" for="el-${g.id}">Eligibility for ${esc(g.name)}</label>
             <select id="el-${g.id}" class="select" data-change="set-elig" data-id="${g.id}">
               ${Object.entries(ELIGIBILITY).map(([k, v]) => `<option value="${k}" ${g.eligibility === k ? 'selected' : ''}>${v}</option>`).join('')}</select>
+            <button class="btn btn-sm btn-ghost" data-act="edit-group" data-id="${g.id}" aria-label="Tags and rules for ${esc(g.name)}">Edit</button>
             <button class="btn btn-sm btn-ghost btn-danger" data-act="remove-group" data-id="${g.id}" aria-label="Remove ${esc(g.name)}">Remove</button>
           </li>`).join('') || '<li class="muted small">No groups match this filter.</li>'}</ul>`
         : empty('No groups yet. Paste a group link above, or open a group on Facebook and add it from the tab.')}`;
@@ -331,7 +365,12 @@ const screens = {
             <button class="btn btn-sm btn-ghost" data-act="edit-preset" data-id="${p.id}">Edit</button>
             <button class="btn btn-sm btn-ghost" data-act="rename-preset" data-id="${p.id}">Rename</button>
             <button class="btn btn-sm btn-ghost btn-danger" data-act="delete-preset" data-id="${p.id}" aria-label="Delete ${esc(p.name)}">Delete</button></li>`).join('')}</ul>`
-        : empty('Presets save a set of groups so you can pick them in one click.')}`;
+        : empty('Presets save a set of groups so you can pick them in one click.')}
+      <section class="stack"><h2 class="section-title">Message templates</h2>
+        ${S.templates.length ? `<ul class="list">${S.templates.map((t) => `
+          <li><div class="main"><span class="name truncate">${esc(t.name)}</span><span class="small muted truncate">${esc(t.text)}</span></div>
+            <button class="btn btn-sm btn-ghost btn-danger" data-act="delete-template" data-id="${t.id}" aria-label="Delete template ${esc(t.name)}">Delete</button></li>`).join('')}</ul>`
+          : '<p class="small muted">Write a message when you share a post, then press “Save as template”. Use {group} for the group’s name.</p>'}</section>`;
   },
 
   history() {
@@ -373,6 +412,12 @@ const screens = {
         ${chk('duplicateProtection', 'Duplicate protection', 'Skip groups that already got this post from the same identity.')}
         ${chk('confirmBeforeStart', 'Confirm before starting a session')}
         ${chk('autoNext', 'Open the next group automatically', 'After you record a result, the next group opens and your text and the post link are copied. You still post each one.')}
+        <div class="field"><label for="st-pace">Safe pacing: wait between groups</label><select id="st-pace" class="select" data-change="setting" data-key="paceMinutes">
+          ${[0, 1, 2, 3, 5, 10].map((m) => `<option value="${m}" ${+s.paceMinutes === m ? 'selected' : ''}>${m ? `${m} minute${m > 1 ? 's' : ''}` : 'Off'}</option>`).join('')}</select>
+          <p class="help">After each share, the next group waits this long. Spacing shares out lowers the chance of Facebook limiting your account.</p></div>
+        <div class="field"><label for="st-limit">Daily limit</label><select id="st-limit" class="select" data-change="setting" data-key="dailyLimit">
+          ${[0, 10, 15, 20, 30, 50].map((n) => `<option value="${n}" ${+s.dailyLimit === n ? 'selected' : ''}>${n ? `${n} groups a day` : 'No limit'}</option>`).join('')}</select>
+          <p class="help">GroupShare warns you and stops opening groups by itself once you reach it.</p></div>
         ${chk('notifications', 'Notifications', 'Tell me when a session pauses because of a Facebook security check.')}
         <div class="field"><label for="st-ret">Keep history for</label><select id="st-ret" class="select" data-change="setting" data-key="historyRetentionDays">
           ${[30, 90, 180, 365].map((d) => `<option value="${d}" ${+s.historyRetentionDays === d ? 'selected' : ''}>${d} days</option>`).join('')}</select></div>
@@ -387,6 +432,29 @@ const screens = {
         <p>GroupShare Pro ${esc(chrome.runtime.getManifest().version)}, by CiriaQ Technologies.</p></section>`;
   },
 };
+
+// "3 posted · 1 pending · 1 failed · 80% accepted · last Dec 6": what the Groups tab shows per group.
+function statLine(r) {
+  if (!r.posted && !r.pending && !r.failed && !r.skipped) return 'No shares yet';
+  const parts = [`${r.posted} posted`, `${r.pending} pending`, `${r.failed} failed`];
+  if (r.skipped) parts.push(`${r.skipped} skipped`);
+  if (r.rate != null) parts.push(`${Math.round(r.rate * 100)}% accepted`);
+  if (r.last) parts.push(`last ${fmt(r.last)}`);
+  return parts.join(' · ');
+}
+
+function groupEditor(g) {
+  return `<li><form class="stack" style="flex:1" data-form="group-meta" data-id="${g.id}">
+    <strong>${esc(g.name)}</strong>
+    <div class="field"><label for="gt-${g.id}">Tags</label>
+      <input id="gt-${g.id}" name="tags" class="input" value="${esc((g.tags || []).join(', '))}" placeholder="e.g. Putatan, Buy & Sell" maxlength="300">
+      <p class="help">Separate with commas. Pick groups by tag when you share.</p></div>
+    <div class="field"><label for="gn-${g.id}">Rules / notes</label>
+      <textarea id="gn-${g.id}" name="notes" class="textarea" maxlength="500" placeholder="e.g. Weekends only · no links in the text">${esc(g.notes || '')}</textarea>
+      <p class="help">Shown in the panel before you open this group.</p></div>
+    <div class="row"><button class="btn btn-sm btn-primary" type="submit">Save</button>
+      <button class="btn btn-sm btn-ghost" type="button" data-act="edit-group-cancel">Cancel</button></div></form></li>`;
+}
 
 function logItem(l) {
   const g = l.taskId && S.sessions.find((s) => s.id === l.sessionId)?.tasks.find((t) => t.id === l.taskId);
@@ -427,7 +495,10 @@ const taskAct = (to, action, details) => async (el) => {
   // Auto-next: once a group has its result, open the next group's page. The user still posts it.
   const s = S.sessions.find((x) => x.id === id);
   const next = s?.status === 'running' && store.currentTask(s);
-  if (S.settings.autoNext && OUTCOMES.has(to) && next) await openShare(s, next);
+  if (!S.settings.autoNext || !OUTCOMES.has(to) || !next) return;
+  if (atDailyLimit()) return toast('Daily limit reached. The next group won’t open by itself.');
+  if (store.waitMs(S) > 0) { ui.autoOpen = next.id; return render(); } // the pacing timer opens it
+  await openShare(s, next);
 };
 
 async function openShare(s, t) {
@@ -435,7 +506,7 @@ async function openShare(s, t) {
   if (ui.shareTabId) chrome.tabs.remove(ui.shareTabId).catch(() => {}); // close the previous group's dialog tab
   // The group's own page: whatever is posted there lands in the group (Facebook's share window starts on your own Feed).
   ui.shareTabId = (await chrome.tabs.create({ url: groupById(t.groupId).url })).id;
-  copy(shareText(s));
+  copy(shareText(s, groupById(t.groupId)));
 }
 
 // ---------- actions ----------
@@ -455,6 +526,28 @@ const actions = {
     draft().selection = S.groups.filter((g) => g.eligibility === 'eligible').map((g) => g.id);
     await commit({ draft: S.draft });
   },
+  async 'select-tag'(el) {
+    const tag = el.dataset.tag.toLowerCase();
+    const ids = S.groups.filter((g) => g.eligibility !== 'unavailable' && (g.tags || []).some((t) => t.toLowerCase() === tag)).map((g) => g.id);
+    Object.assign(draft(), { selection: [...new Set([...draft().selection, ...ids])], presetId: null });
+    await commit({ draft: S.draft });
+    toast(`Added ${ids.length} group${ids.length === 1 ? '' : 's'} tagged “${el.dataset.tag}”.`);
+  },
+  async 'save-template'() {
+    const text = draft().message.trim();
+    if (!text) return toast('Write a message first, then save it as a template.');
+    const name = (prompt('Template name', text.slice(0, 40)) || '').trim().slice(0, 60);
+    if (!name) return;
+    await commit({ templates: [...S.templates, { id: store.uid(), name, text, created_at: store.now() }] });
+    toast(`Saved template “${name}”.`);
+  },
+  async 'delete-template'(el) {
+    const t = S.templates.find((x) => x.id === el.dataset.id);
+    if (!confirm(`Delete the template “${t.name}”?`)) return;
+    await commit({ templates: S.templates.filter((x) => x !== t) });
+  },
+  'edit-group': (el) => { ui.editGroupId = el.dataset.id; render(); document.getElementById(`gt-${el.dataset.id}`)?.focus(); },
+  'edit-group-cancel': () => { ui.editGroupId = null; render(); },
   async 'select-clear'() { Object.assign(draft(), { selection: [], presetId: null }); await commit({ draft: S.draft }); },
 
   async 'load-preset'(el) {
@@ -514,11 +607,18 @@ const actions = {
 
   async 'open-share'(el) {
     const s = progressSession();
+    if (atDailyLimit() && !confirm('You reached your daily limit. Open this group anyway?')) return;
     await openShare(s, s.tasks.find((x) => x.id === el.dataset.id));
   },
-  'copy-msg': () => copy(shareText(progressSession())),
+  'copy-msg'() {
+    const s = progressSession();
+    const cur = store.currentTask(s);
+    copy(shareText(s, cur && groupById(cur.groupId)));
+  },
   async 'copy-comment'() {
-    try { await navigator.clipboard.writeText(progressSession().firstComment); toast('First comment copied. Paste it under the post once it’s live.'); }
+    const s = progressSession();
+    const cur = store.currentTask(s);
+    try { await navigator.clipboard.writeText(store.fillTemplate(s.firstComment, cur && groupById(cur.groupId)?.name)); toast('First comment copied. Paste it under the post once it’s live.'); }
     catch { toast('Could not copy automatically.'); }
   },
   'task-submitted': taskAct(STATUS.SUBMITTED, 'submitted'),
@@ -633,6 +733,10 @@ document.addEventListener('submit', async (e) => {
   const v = Object.fromEntries(new FormData(f));
   if (f.dataset.form === 'detect') return setPost(v.url);
   if (f.dataset.form === 'add-group') return addGroup(v.url, v.name, 'manual');
+  if (f.dataset.form === 'group-meta') {
+    ui.editGroupId = null;
+    return commit({ groups: S.groups.map((g) => (g.id === f.dataset.id ? { ...g, tags: store.parseTags(v.tags), notes: String(v.notes || '').trim().slice(0, 500) } : g)) });
+  }
   const name = (v.name || '').trim();
   if (!name) return;
   if (f.dataset.form === 'save-preset' || f.dataset.form === 'new-preset') {
@@ -661,12 +765,19 @@ document.addEventListener('change', async (e) => {
   if (k === 'load-preset-select' && el.value) return actions['load-preset']({ dataset: { id: el.value } });
   if (k === 'identity') { draft().identity = el.value.trim() || S.settings.defaultIdentity; return store.save({ draft: S.draft }); }
   if (k === 'elig-filter') { ui.eligFilter = el.value; return render(); }
+  if (k === 'tag-filter') { ui.tagFilter = el.value; return render(); }
+  if (k === 'group-sort') { ui.groupSort = el.value; return render(); }
+  if (k === 'use-template') {
+    const t = S.templates.find((x) => x.id === el.value);
+    if (t) { draft().message = t.text; return commit({ draft: S.draft }); }
+    return;
+  }
   if (k === 'set-elig') {
     return commit({ groups: S.groups.map((g) => (g.id === el.dataset.id ? { ...g, eligibility: el.value, last_verified_at: store.now() } : g)) });
   }
   if (k === 'hist') { ui.hist[el.dataset.key] = el.value; return render(); }
   if (k === 'setting') {
-    const val = el.type === 'checkbox' ? el.checked : el.dataset.key === 'historyRetentionDays' ? +el.value : el.value;
+    const val = el.type === 'checkbox' ? el.checked : ['historyRetentionDays', 'paceMinutes', 'dailyLimit'].includes(el.dataset.key) ? +el.value : el.value;
     const settings = { ...S.settings, [el.dataset.key]: val };
     if (el.dataset.key === 'historyRetentionDays') { const kept = store.prune(S, val); Object.assign(S, kept); await store.save(kept); }
     return commit({ settings });
@@ -700,6 +811,18 @@ chrome.storage.onChanged.addListener(async (changes, area) => {
   const typing = document.activeElement?.matches?.('input[type=text], input:not([type]), input[type=search], input[type=url], textarea');
   if (!typing) render();
 });
+
+// Safe pacing countdown: update the clock in place; at zero, redraw and open the next group if auto-next queued it.
+setInterval(() => {
+  const el = document.getElementById('pace-left');
+  if (!el || route !== 'progress') return;
+  const ms = store.waitMs(S);
+  if (ms > 0) { el.textContent = clock(ms); return; }
+  render();
+  const s = progressSession();
+  const cur = s?.status === 'running' && store.currentTask(s);
+  if (cur && cur.status === STATUS.READY && ui.autoOpen === cur.id) { ui.autoOpen = null; openShare(s, cur); }
+}, 1000);
 
 chrome.tabs.onActivated.addListener(refreshFbStatus);
 chrome.tabs.onUpdated.addListener((_id, info) => info.status === 'complete' && refreshFbStatus());
