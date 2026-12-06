@@ -14,14 +14,29 @@ async function handle(msg) {
         groups: state.groups.map(({ id, name, eligibility }) => ({ id, name, eligibility })),
         presets: state.presets.map(({ id, name, group_ids }) => ({ id, name, group_ids })),
         identity: state.settings.defaultIdentity,
+        importedAt: state.settings.groupsImportedAt || null,
         busy: state.sessions.some(isOpen),
       };
+    case 'save-preset': {
+      const name = String(msg.name || '').trim().slice(0, 60);
+      if (!name) throw new Error('Give the preset a name.');
+      const known = new Set(state.groups.map((g) => g.id));
+      const group_ids = [...new Set(Array.isArray(msg.groupIds) ? msg.groupIds : [])].filter((id) => known.has(id));
+      if (!group_ids.length) throw new Error('Add at least one group first.');
+      const t = new Date().toISOString();
+      const preset = { id: uid(), name, group_ids, created_at: t, updated_at: t };
+      await save({ presets: [...state.presets, preset] });
+      return { preset: { id: preset.id, name, group_ids } };
+    }
     case 'check-post':
       return { post: parsePostUrl(msg.url) };
     case 'import-groups': {
       const items = Array.isArray(msg.items) ? msg.items.slice(0, 5000) : [];
       const added = importGroups(state, items);
-      if (added.length) await save({ groups: [...state.groups, ...added] });
+      await save({
+        ...(added.length ? { groups: [...state.groups, ...added] } : {}),
+        settings: { ...state.settings, groupsImportedAt: new Date().toISOString() },
+      });
       return { added: added.length, total: state.groups.length + added.length };
     }
     case 'multishare': {
@@ -32,7 +47,8 @@ async function handle(msg) {
       if (!groupIds.length) throw new Error('Choose at least one group.');
       const post = { id: state.posts.find((p) => p.ref === parsed.ref)?.id || uid(), ...parsed, preview: '' };
       const session = buildSession(state, {
-        post, groupIds, identity: state.settings.defaultIdentity, message: String(msg.message || '').slice(0, 5000), presetId: null,
+        post, groupIds, identity: state.settings.defaultIdentity, message: String(msg.message || '').slice(0, 5000), firstComment: String(msg.firstComment || '').slice(0, 2000),
+        presetId: typeof msg.presetId === 'string' && state.presets.some((p) => p.id === msg.presetId) ? msg.presetId : null,
       });
       const queued = session.tasks.filter((t) => t.status === STATUS.READY).length;
       if (!queued) throw new Error('Every selected group already has this post or is marked unavailable.');

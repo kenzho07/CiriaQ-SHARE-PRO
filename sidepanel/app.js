@@ -148,6 +148,9 @@ const screens = {
             <span id="msg-count" class="small muted num">${d.message.length} / 5000</span></div>
             <textarea id="msg" class="textarea" maxlength="5000" data-input="message" placeholder="Say something about this post…">${esc(d.message)}</textarea>
             <p class="help">Copied for you to paste into Facebook’s share box.</p></div>
+          <div class="field"><label for="first-comment">First comment (optional)</label>
+            <textarea id="first-comment" class="textarea" maxlength="2000" data-input="firstComment" placeholder="Added as a comment under each post that goes live">${esc(d.firstComment || '')}</textarea>
+            <p class="help">After each share goes live, copy it here and paste it as the first comment.</p></div>
           <div class="field"><label for="identity">Share as</label>
             <input id="identity" class="input" data-change="identity" value="${esc(d.identity)}">
             <p class="help">Your profile or a Page name. Facebook decides what you can actually post as in each group.</p></div>
@@ -200,6 +203,7 @@ const screens = {
         <div><span class="label">Post</span><div class="post-url">${esc(d.post.url)}</div></div>
         <div><span class="label">Share as</span><div>${esc(d.identity)}</div></div>
         ${d.message ? `<div><span class="label">Message</span><p class="quote">${esc(d.message)}</p></div>` : ''}
+        ${d.firstComment ? `<div><span class="label">First comment</span><p class="quote">${esc(d.firstComment)}</p></div>` : ''}
       </section>
       ${dups.length ? `<div class="callout warn" role="alert"><strong>${dups.length} duplicate${dups.length > 1 ? 's' : ''} skipped</strong>
         <p class="small">You already shared this post to ${dups.length > 1 ? 'these groups' : 'this group'} as ${esc(d.identity)}. Include one only if you mean to repeat it.</p></div>` : ''}
@@ -257,7 +261,8 @@ const screens = {
               <button class="btn" data-act="task-failed" data-id="${cur.id}">It failed</button>
               <button class="btn" data-act="task-skip" data-id="${cur.id}">Skip group</button></div>
             <div class="row wrap"><button class="btn btn-sm btn-ghost" data-act="open-share" data-id="${cur.id}">Reopen dialog</button>
-              ${s.message ? `<button class="btn btn-sm btn-ghost" data-act="copy-msg">Copy message</button>` : ''}</div>`}
+              ${s.message ? `<button class="btn btn-sm btn-ghost" data-act="copy-msg">Copy message</button>` : ''}
+              ${s.firstComment ? `<button class="btn btn-sm btn-ghost" data-act="copy-comment">Copy first comment</button>` : ''}</div>`}
         </section>` : ''}
       ${open ? `<div class="actions-bar">${s.status === 'running'
           ? '<button class="btn btn-ghost btn-danger" data-act="fb-warning">Facebook warned me</button><button class="btn" data-act="session-pause">Pause</button>'
@@ -467,7 +472,7 @@ const actions = {
 
   'to-review'() {
     const d = draft();
-    ui.review = store.buildSession(S, { post: d.post, groupIds: d.selection, identity: d.identity, message: d.message, presetId: d.presetId });
+    ui.review = store.buildSession(S, { post: d.post, groupIds: d.selection, identity: d.identity, message: d.message, firstComment: d.firstComment || '', presetId: d.presetId });
     go('review');
   },
   'review-skip'(el) { setReviewTask(el.dataset.id, STATUS.SKIPPED, 'Skipped by you'); },
@@ -497,6 +502,10 @@ const actions = {
     copy(s.message);
   },
   'copy-msg': () => copy(progressSession().message),
+  async 'copy-comment'() {
+    try { await navigator.clipboard.writeText(progressSession().firstComment); toast('First comment copied. Paste it under the post once it’s live.'); }
+    catch { toast('Could not copy automatically.'); }
+  },
   'task-submitted': taskAct(STATUS.SUBMITTED, 'submitted'),
   'task-pending': taskAct(STATUS.PENDING, 'pending approval'),
   'task-skip': taskAct(STATUS.SKIPPED, 'skipped'),
@@ -651,6 +660,11 @@ document.addEventListener('change', async (e) => {
 
 document.addEventListener('input', (e) => {
   const el = e.target;
+  if (el.dataset.input === 'firstComment') {
+    draft().firstComment = el.value;
+    clearTimeout(el.saveTimer);
+    el.saveTimer = setTimeout(() => store.save({ draft: S.draft }), 400);
+  }
   if (el.dataset.input === 'message') {
     draft().message = el.value;
     document.getElementById('msg-count').textContent = `${el.value.length} / 5000`;
