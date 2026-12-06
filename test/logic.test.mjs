@@ -13,6 +13,8 @@ test('post URLs: supported forms normalize, tracking params dropped', () => {
   assert.equal(parsePostUrl('https://www.facebook.com/share/p/AbC12/').type, 'post');
   assert.equal(parsePostUrl('https://www.facebook.com/watch?v=42').ref, 'video/42');
   assert.equal(parsePostUrl('https://www.facebook.com/reel/77').type, 'reel');
+  // another person's post copied from ··· → Copy link
+  assert.equal(parsePostUrl('https://www.facebook.com/permalink.php?story_fbid=pfbid0AbC12&id=1000').ref, 'story/pfbid0AbC12');
 });
 
 test('post URLs: rejects non-Facebook and non-post links', () => {

@@ -131,7 +131,7 @@ const screens = {
         <div class="field"><label for="post-url">Facebook post link</label>
           <input id="post-url" name="url" class="input" type="url" placeholder="https://www.facebook.com/…/posts/…"
             value="${esc(ui.postInput ?? p?.url ?? '')}" ${ui.postError ? 'aria-invalid="true" aria-describedby="post-err"' : ''}>
-          ${ui.postError ? `<p id="post-err" class="error">${esc(ui.postError)}</p>` : '<p class="help">Use the post’s ··· menu → Copy link, or open the post and use the current tab.</p>'}
+          ${ui.postError ? `<p id="post-err" class="error">${esc(ui.postError)}</p>` : '<p class="help">Any post you can share: yours, a Page’s or another person’s. Use the post’s ··· menu → Copy link, or open the post and use the current tab.</p>'}
         </div>
         <div class="row wrap"><button class="btn btn-primary" type="submit">Detect post</button>
           <button class="btn" type="button" data-act="post-from-tab">Use current tab</button></div>

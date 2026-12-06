@@ -1,6 +1,6 @@
 # GroupShare Pro (CiriaQ Technologies)
 
-Chrome extension (Manifest V3, vanilla JS, no build step) that organizes sharing one existing Facebook post to many groups.
+Chrome extension (Manifest V3, vanilla JS, no build step) that organizes sharing one Facebook post to many groups: your own, a Page's, or another person's, as long as Facebook shows a Share button on it.
 
 ## Install (developer mode)
 1. Open `chrome://extensions` and turn on **Developer mode**.

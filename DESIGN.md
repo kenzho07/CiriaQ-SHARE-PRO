@@ -1,6 +1,6 @@
 # GroupShare Pro — Design System
 
-Product: Chrome side-panel tool (≈360–480px wide) for organizing the sharing of an existing Facebook post into many groups.
+Product: Chrome side-panel tool (≈360–480px wide) for organizing the sharing of a Facebook post (the user's own, a Page's or another person's) into many groups.
 Audience: small-business owners and community managers doing the same share repeatedly.
 Highest-value action: **share the current post to the next group, then record the result.**
 
