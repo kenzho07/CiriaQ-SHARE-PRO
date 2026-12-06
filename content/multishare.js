@@ -232,10 +232,36 @@
 
     const data = await send({ type: 'get-groups' });
     if (picker?.host !== host) return;
-    const ctx = { root, dialog, data, postUrl, selected: new Set(), presetId: null, message: '', firstComment: '' };
+    const ctx = { root, dialog, data, postUrl, selected: new Set(), presetId: null, message: '', firstComment: '', query: '', step: 'groups' };
+    picker.ctx = ctx;
     if (data.error) return dialog.replaceChildren(head(ctx, 'Multi-Share', ''), el('div', { class: 'scroll' }, el('p', { class: 'error', text: data.error })));
+    // Load groups automatically the first time, and refresh a list older than a day.
+    const stale = !data.importedAt || Date.now() - Date.parse(data.importedAt) > 864e5;
+    if ((!data.groups.length || stale) && !data.sync?.running) syncGroups(ctx);
     stepGroups(ctx);
   }
+
+  async function syncGroups(ctx) {
+    ctx.data.sync = { running: true, found: 0, error: '' };
+    const r = await send({ type: 'sync-groups' });
+    if (r.error) ctx.data.sync = { running: false, found: 0, error: r.error };
+    if (ctx.step === 'groups') stepGroups(ctx);
+  }
+
+  // Groups arrive from the sync window through storage: refresh the open picker, keeping selection, search and scroll.
+  let refreshTimer = 0;
+  chrome.storage.onChanged.addListener((changes, area) => {
+    if (area !== 'local' || !picker?.ctx || !(changes.groups || changes.syncStatus || changes.presets)) return;
+    clearTimeout(refreshTimer);
+    refreshTimer = setTimeout(async () => {
+      const ctx = picker?.ctx;
+      if (!ctx) return;
+      const data = await send({ type: 'get-groups' });
+      if (data.error || picker?.ctx !== ctx) return;
+      ctx.data = data;
+      if (ctx.step === 'groups') stepGroups(ctx, true);
+    }, 400);
+  });
 
   function head(ctx, title, sub, extra) {
     const logo = el('span', { class: 'logo' });
@@ -245,18 +271,28 @@
       extra, el('button', { class: 'x', type: 'button', 'aria-label': 'Close', text: '×', onclick: closePicker }));
   }
 
-  function stepGroups(ctx) {
+  function stepGroups(ctx, keepView = false) {
     const { dialog, data, selected } = ctx;
+    ctx.step = 'groups';
     const total = data.groups.length;
+    const syncing = !!data.sync?.running;
+    const subtitle = syncing ? `Loading your groups from Facebook… ${plural(Math.max(data.sync.found, total), 'group')} so far`
+      : `${plural(total, 'group')} saved · ${ago(data.importedAt)}`;
+    const syncBtn = el('button', { class: 'btn btn-sm', type: 'button', disabled: syncing, title: 'Reload your groups from Facebook',
+      text: syncing ? 'Syncing…' : '↻ Sync', onclick: () => syncGroups(ctx) });
+    const syncNote = data.sync?.error ? el('p', { class: 'note warn', text: data.sync.error })
+      : syncing ? el('p', { class: 'note', text: 'A small Facebook window is loading your groups. It closes by itself. Nothing is shared or changed.' }) : null;
+    const oldScroll = keepView ? dialog.querySelector('.scroll')?.scrollTop : 0;
+    const typing = keepView && ctx.root.activeElement?.classList.contains('search');
     const importBtn = () => el('button', { class: 'btn btn-primary', type: 'button', text: 'Import my Facebook groups',
       onclick: () => window.open('https://www.facebook.com/groups/joins/', '_blank', 'noopener') });
 
     if (!total) {
-      dialog.replaceChildren(head(ctx, 'Select Groups To Share With', '0 groups saved'),
-        el('div', { class: 'scroll' }, el('div', { class: 'empty' },
-          el('strong', { text: 'No groups saved yet' }),
-          el('p', { class: 'help', text: 'Open “Your groups” on Facebook and press “Load all & import”. Your list stays on this computer.' }),
-          importBtn())));
+      dialog.replaceChildren(head(ctx, 'Select Groups To Share With', subtitle, syncBtn),
+        el('div', { class: 'scroll' }, syncNote, el('div', { class: 'empty' },
+          el('strong', { text: syncing ? 'Loading your groups…' : 'No groups saved yet' }),
+          el('p', { class: 'help', text: syncing ? 'They will appear here as they load.' : 'Press ↻ Sync to load the groups you’re a member of. Your list stays on this computer.' }),
+          syncing ? null : importBtn())));
       return;
     }
 
@@ -269,7 +305,7 @@
     const presetsBtn = el('button', { class: 'btn btn-sm', type: 'button', 'aria-haspopup': 'menu', text: 'Presets',
       onclick: () => { menu.hidden = !menu.hidden; if (!menu.hidden) menu.querySelector('button')?.focus(); } });
 
-    const search = el('input', { class: 'search', type: 'search', placeholder: 'Search your groups… e.g. “buy and sell”', 'aria-label': 'Search your groups' });
+    const search = el('input', { class: 'search', type: 'search', value: ctx.query, placeholder: 'Search your groups… e.g. “buy and sell”', 'aria-label': 'Search your groups' });
     const count = el('span', { class: 'count', 'aria-live': 'polite' });
     const chips = el('div', { class: 'chips' });
     const pickedTitle = el('strong', { style: 'font-size:13px' });
@@ -336,30 +372,34 @@
       nextBtn.textContent = n ? `Share to ${plural(n, 'Group')}` : 'Share';
     }
 
-    search.addEventListener('input', () => {
+    const applySearch = () => {
+      ctx.query = search.value;
       const q = search.value.trim().toLowerCase();
       for (const r of rows) r.li.hidden = !r.li.dataset.search.includes(q);
       sync();
-    });
+    };
+    search.addEventListener('input', applySearch);
 
     dialog.replaceChildren(
-      head(ctx, 'Select Groups To Share With', `${plural(total, 'group')} saved · ${ago(data.importedAt)}`, presetsBtn), menu,
+      head(ctx, 'Select Groups To Share With', subtitle, el('div', { class: 'row' }, syncBtn, presetsBtn)), menu,
       el('div', { class: 'scroll' },
-        search,
+        search, syncNote,
         data.busy ? el('p', { class: 'note warn', text: 'A sharing session is already in progress. Finish or stop it in the GroupShare panel first.' }) : null,
         el('div', { class: 'row' }, count, el('div', { class: 'row' },
           el('button', { class: 'btn btn-sm tint', type: 'button', text: '☑ Select all', onclick: () => { for (const r of visible()) selected.add(r.g.id); ctx.presetId = null; sync(); } }),
-          el('button', { class: 'btn btn-sm', type: 'button', text: '↺ Reset', onclick: () => { selected.clear(); ctx.presetId = null; search.value = ''; for (const r of rows) r.li.hidden = false; sync(); } }))),
+          el('button', { class: 'btn btn-sm', type: 'button', text: '↺ Reset', onclick: () => { selected.clear(); ctx.presetId = null; search.value = ''; applySearch(); } }))),
         el('ul', { class: 'list', 'aria-label': 'Your groups' }, ...rows.map((r) => r.li))),
       picked, saveRow, saveMsg,
       el('footer', {}, saveBtn, nextBtn));
     for (const id of ctx.selected) if (!data.groups.some((g) => g.id === id)) ctx.selected.delete(id);
-    sync();
-    search.focus();
+    applySearch();
+    if (keepView) dialog.querySelector('.scroll').scrollTop = oldScroll;
+    if (!keepView || typing) search.focus();
   }
 
   function stepCompose(ctx) {
     const { dialog, data, selected } = ctx;
+    ctx.step = 'compose';
     const names = [...selected].map((id) => data.groups.find((g) => g.id === id)?.name).filter(Boolean);
     const n = names.length;
     const url = el('input', { class: 'field', type: 'url', value: ctx.postUrl, placeholder: 'https://www.facebook.com/…/posts/…' });
@@ -412,6 +452,7 @@
       if (res.error) status.textContent = 'Click the GroupShare Pro icon in your toolbar, then “Open workspace”.';
       else closePicker();
     });
+    ctx.step = 'done';
     ctx.dialog.classList.add('compact');
     ctx.dialog.replaceChildren(head(ctx, 'Added to your queue', ''),
       el('div', { class: 'scroll' }, el('div', { class: 'done', role: 'status' },
@@ -447,21 +488,25 @@
   }
 
   // "Load all": scrolls Your groups to the bottom until Facebook stops adding groups, then imports. Read-only.
+  // In the sync window opened from the picker (?gsp_sync=1) it runs by itself and imports as it goes.
+  const SYNC_WINDOW = new URLSearchParams(location.search).has('gsp_sync');
   async function loadAllAndImport() {
     const bar = importBar;
     bar.loadBtn.disabled = bar.btn.disabled = true;
     let last = -1;
-    for (let still = 0, i = 0; still < 3 && i < 200 && importBar === bar && !bar.stop; i++) {
+    for (let still = 0, i = 0; still < 4 && i < 250 && importBar === bar && !bar.stop; i++) {
       window.scrollTo(0, document.documentElement.scrollHeight);
       await new Promise((r) => setTimeout(r, 1200));
-      const n = scanGroupLinks().length;
-      still = n === last ? still + 1 : 0;
-      last = n;
-      bar.sub.textContent = `Loading… ${plural(n, 'group')} so far. Nothing is shared or changed.`;
+      const items = scanGroupLinks();
+      still = items.length === last ? still + 1 : 0;
+      if (SYNC_WINDOW && items.length !== last) await send({ type: 'import-groups', items });
+      last = items.length;
+      bar.sub.textContent = `Loading… ${plural(items.length, 'group')} so far. Nothing is shared or changed.`;
     }
     if (importBar !== bar) return;
     await importNow();
     bar.loadBtn.disabled = false;
+    if (SYNC_WINDOW) send({ type: 'sync-done', error: last > 0 ? '' : 'No groups found. Make sure you are logged in to Facebook.' });
   }
 
   async function importNow() {
@@ -489,6 +534,10 @@
       x.addEventListener('click', () => { importBar.dismissed = importBar.stop = true; host.remove(); });
       btn.addEventListener('click', importNow);
       loadBtn.addEventListener('click', loadAllAndImport);
+      if (SYNC_WINDOW) {
+        if (document.querySelector('input[name="pass"]')) send({ type: 'sync-done', error: 'Log in to Facebook first, then sync again.' });
+        else setTimeout(loadAllAndImport, 1500); // let Facebook render the first page of groups
+      }
     }
     importBar.items = scanGroupLinks();
     const n = importBar.items.length;

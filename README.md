@@ -8,7 +8,7 @@ Chrome extension (Manifest V3, vanilla JS, no build step) that organizes sharing
 3. Pin GroupShare Pro, click it, then click **Open workspace**.
 
 ## Multi-Share on Facebook
-- **Import your groups once:** open https://www.facebook.com/groups/joins/ and click **Load all & import** on the GroupShare bar (bottom-left). It scrolls the page until Facebook stops adding groups, then saves them. **Import N** saves only the ones already shown.
+- **Your groups load by themselves:** the first time you open the picker (and when the list is over a day old) a small Facebook window opens "Your groups", scrolls it, saves the groups and closes itself. They appear in the picker as they load. **↻ Sync** reloads them any time. You can also do it by hand on https://www.facebook.com/groups/joins/ with **Load all & import**.
 - **Share a post:** every post gets a blue **Multi-Share** button next to Share (detected by Facebook's share-button marker or its English/Filipino label).
   1. *Select Groups To Share With*: search, **+ Add** per group, Select all, Reset, a **Your list** of chips, **Presets** menu and **Save as Preset**.
   2. *Share to Multiple Groups*: post link, optional **post text** and optional **first comment**.

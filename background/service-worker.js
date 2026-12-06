@@ -6,7 +6,32 @@ import { isCheckpointUrl, parsePostUrl } from '../lib/facebook.js';
 // every field is validated here, and nothing in this handler posts anything.
 const isOpen = (s) => s.status === 'running' || s.status === 'paused';
 
-async function handle(msg) {
+// Group sync: a small Facebook window opens "Your groups" (?gsp_sync=1); the content script there scrolls the
+// list, imports as it goes and reports done. No tokens or private APIs, only the page the user can see.
+const SYNC_URL = 'https://www.facebook.com/groups/joins/?gsp_sync=1';
+
+async function startSync(state) {
+  const s = state.syncStatus;
+  if (s?.running && s.windowId != null) {
+    try { await chrome.windows.get(s.windowId); return { running: true }; } catch { /* window gone: start again */ }
+  }
+  const win = await chrome.windows.create({ url: SYNC_URL, type: 'popup', focused: false, width: 480, height: 640, left: 40, top: 40 });
+  await save({ syncStatus: { running: true, windowId: win.id, found: 0, error: '', startedAt: new Date().toISOString() } });
+  return { running: true };
+}
+
+async function endSync(state, error = '') {
+  const id = state.syncStatus?.windowId;
+  await save({ syncStatus: { running: false, windowId: null, found: state.syncStatus?.found || 0, error } });
+  if (id != null) chrome.windows.remove(id).catch(() => {});
+}
+
+chrome.windows.onRemoved.addListener(async (id) => {
+  const state = await load();
+  if (state.syncStatus?.running && state.syncStatus.windowId === id) await endSync(state, state.syncStatus.found ? '' : 'The Facebook window was closed before your groups loaded.');
+});
+
+async function handle(msg, sender) {
   const state = await load();
   switch (msg?.type) {
     case 'get-groups':
@@ -15,6 +40,7 @@ async function handle(msg) {
         presets: state.presets.map(({ id, name, group_ids }) => ({ id, name, group_ids })),
         identity: state.settings.defaultIdentity,
         importedAt: state.settings.groupsImportedAt || null,
+        sync: state.syncStatus ? { running: state.syncStatus.running, found: state.syncStatus.found, error: state.syncStatus.error } : null,
         busy: state.sessions.some(isOpen),
       };
     case 'save-preset': {
@@ -37,8 +63,15 @@ async function handle(msg) {
         ...(added.length ? { groups: [...state.groups, ...added] } : {}),
         settings: { ...state.settings, groupsImportedAt: new Date().toISOString() },
       });
-      return { added: added.length, total: state.groups.length + added.length };
+      const fromSync = state.syncStatus?.running && sender.tab?.windowId === state.syncStatus.windowId;
+      if (fromSync) await save({ syncStatus: { ...state.syncStatus, found: items.length } });
+      return { added: added.length, total: state.groups.length + added.length, sync: fromSync };
     }
+    case 'sync-groups':
+      return startSync(state);
+    case 'sync-done':
+      if (state.syncStatus?.running && sender.tab?.windowId === state.syncStatus.windowId) await endSync(state, String(msg.error || '').slice(0, 200));
+      return { ok: true };
     case 'multishare': {
       if (state.sessions.some(isOpen)) throw new Error('A session is already in progress. Finish or stop it in the GroupShare panel first.');
       const parsed = parsePostUrl(msg.url);
@@ -68,7 +101,7 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
     chrome.sidePanel.open({ windowId: sender.tab.windowId }).then(() => reply({ ok: true }), (e) => reply({ error: e.message }));
     return true;
   }
-  handle(msg).then(reply, (e) => reply({ error: e.message }));
+  handle(msg, sender).then(reply, (e) => reply({ error: e.message }));
   return true;
 });
 
