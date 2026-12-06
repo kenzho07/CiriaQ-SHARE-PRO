@@ -114,6 +114,15 @@
     added++;
   }
 
+  // Only a post's own Share action. Facebook's composer / Post settings dialog also has a "Share" (publish) button;
+  // putting our element inside that React form can break it mid-post (stuck on "Posting"), so dialogs without a post are skipped.
+  function onPost(b) {
+    const post = b.closest('[aria-posinset], [role="article"]');
+    if (!post) return false;
+    const dlg = b.closest('[role="dialog"]');
+    return !dlg || dlg.contains(post);
+  }
+
   function scanShareButtons() {
     const found = new Set();
     for (const e of document.querySelectorAll('[data-ad-rendering-role="share_button"]')) found.add(e.closest('[role="button"]') || e);
@@ -124,7 +133,7 @@
     }
     const before = added;
     for (const b of found) {
-      if (done.has(b)) continue;
+      if (done.has(b) || !onPost(b)) continue;
       done.add(b); // only real share buttons are remembered; others are re-checked as Facebook fills in labels
       addButton(b);
     }
