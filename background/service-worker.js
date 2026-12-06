@@ -1,6 +1,7 @@
 // Holds no state of its own (MV3 workers get suspended): everything is read from and written to storage.
 import {
   load, save, pauseAllRunning, pendingCount, prune, buildSession, startSession, importGroups, groupsFor, uid, STATUS,
+  currentTask, transition, log, nextReminder,
 } from '../lib/store.js';
 import { isCheckpointUrl, parsePostUrl, accountKey } from '../lib/facebook.js';
 
@@ -139,8 +140,70 @@ chrome.tabs.onUpdated.addListener(async (_tabId, info) => {
   }
 });
 
+// ---- Reminders: one alarm for the running session, re-planned whenever sessions or settings change.
+// "next": the pacing wait is over and the next group can open. "day": the daily limit was reached; 8 AM tomorrow.
+async function planReminder() {
+  const state = await load();
+  const r = state.settings.notifications ? nextReminder(state) : null;
+  if (!r) return chrome.alarms.clear('reminder');
+  const old = await chrome.alarms.get('reminder');
+  if (!old || Math.abs(old.scheduledTime - r.at) > 1000) await chrome.alarms.create('reminder', { when: Math.max(r.at, Date.now() + 30000) });
+}
+
+chrome.alarms.onAlarm.addListener(async (alarm) => {
+  if (alarm.name !== 'reminder') return;
+  const state = await load();
+  if (!state.settings.notifications) return;
+  const r = nextReminder(state);
+  if (r && r.at > Date.now() + 1000) return planReminder(); // the plan moved on (e.g. another share): wait for it
+  const s = state.sessions.find((x) => x.status === 'running');
+  const cur = s && currentTask(s);
+  if (!cur || cur.status !== STATUS.READY) return;
+  const g = state.groups.find((x) => x.id === cur.groupId);
+  const left = s.tasks.filter((t) => t.status === STATUS.READY || t.status === STATUS.AWAITING).length;
+  chrome.notifications.create('reminder', {
+    type: 'basic', iconUrl: '/assets/icons/icon128.png',
+    title: 'Next group is ready',
+    message: `${g?.name || 'The next group'} is next · ${left} group${left === 1 ? '' : 's'} left. Open GroupShare Pro to continue.`,
+    priority: 1,
+  });
+});
+
+// Clicking a reminder opens the panel on the session (the click counts as the user gesture the side panel needs).
+chrome.notifications.onClicked.addListener(async (id) => {
+  if (id !== 'reminder') return;
+  chrome.notifications.clear(id);
+  const win = await chrome.windows.getLastFocused().catch(() => null);
+  if (win) chrome.sidePanel.open({ windowId: win.id }).catch(() => {});
+  await chrome.storage.session.set({ route: 'progress' });
+});
+
+// ---- Keyboard shortcuts: Alt+Shift+P = submitted, Alt+Shift+A = needs approval, for the group you opened.
+// The panel records it when open (so auto-next and the copy happen there); otherwise it is recorded here.
+chrome.commands.onCommand.addListener(async (command) => {
+  const outcome = { 'record-submitted': 'submitted', 'record-pending': 'pending' }[command];
+  if (!outcome) return;
+  try {
+    if ((await chrome.runtime.sendMessage({ type: 'shortcut', outcome }))?.handled) return;
+  } catch { /* no panel open */ }
+  const state = await load();
+  const s = state.sessions.find((x) => x.status === 'running');
+  const cur = s && currentTask(s);
+  const note = (title, message) => chrome.notifications.create('shortcut', { type: 'basic', iconUrl: '/assets/icons/icon128.png', title, message, priority: 0 });
+  if (!cur || cur.status !== STATUS.AWAITING) return note('Nothing to record', 'Open a group from the GroupShare Pro panel first, then use the shortcut after you post.');
+  const to = outcome === 'pending' ? STATUS.PENDING : STATUS.SUBMITTED;
+  const next = transition(s, cur.id, to);
+  const label = to === STATUS.PENDING ? 'pending approval' : 'submitted';
+  const logs = [...state.logs, log(s.id, cur.id, label, 'keyboard shortcut')];
+  if (next.status === 'completed') logs.push(log(s.id, null, 'completed'));
+  await save({ sessions: state.sessions.map((x) => (x.id === s.id ? next : x)), logs });
+  const g = state.groups.find((x) => x.id === cur.groupId);
+  note(`Recorded: ${label}`, `${g?.name || 'Group'}. Open GroupShare Pro for the next group.`);
+});
+
 chrome.storage.onChanged.addListener((changes, area) => {
   if (area === 'local' && changes.sessions) refreshBadge();
+  if (area === 'local' && (changes.sessions || changes.settings)) planReminder();
 });
 
 chrome.runtime.onStartup.addListener(async () => {
@@ -148,4 +211,4 @@ chrome.runtime.onStartup.addListener(async () => {
   await save(prune(state, state.settings.historyRetentionDays));
   refreshBadge();
 });
-chrome.runtime.onInstalled.addListener(refreshBadge);
+chrome.runtime.onInstalled.addListener(() => { refreshBadge(); planReminder(); });

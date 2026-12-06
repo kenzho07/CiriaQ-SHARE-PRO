@@ -200,3 +200,48 @@ test('accounts: each profile/Page keeps its own groups', () => {
   assert.equal(store.groupsFor(st, 'u:page1').length, 2, 'the other account still has its groups');
   assert.equal(r.added.length, 0);
 });
+
+test('deadGroups: 3 failed/skipped in a row, reset by a success, Keep and neutral skips', () => {
+  const st = state();
+  const sess = (createdAt, g1, g2) => ({ id: createdAt, createdAt, tasks: [{ groupId: 'g1', ...g1 }, { groupId: 'g2', ...g2 }] });
+  const fail = { status: 'failed' }, ok = { status: 'submitted' }, skip = { status: 'skipped', skipReason: '' };
+  st.sessions.push(sess('2026-12-01', fail, ok), sess('2026-12-02', skip, fail), sess('2026-12-03', fail, fail));
+  assert.deepEqual(store.deadGroups(st).map((g) => g.id), ['g1'], 'g2 had a success in between');
+  st.sessions.push(sess('2026-12-04', ok, fail));
+  assert.deepEqual(store.deadGroups(st).map((g) => g.id), ['g2']);
+  st.groups[1].keptAt = '2026-12-03T12:00:00Z';
+  assert.deepEqual(store.deadGroups(st), [], 'Keep restarts the count');
+  st.groups[1].keptAt = null;
+  st.sessions[3].tasks[1] = { groupId: 'g2', status: 'skipped', skipReason: 'Skipped by you' };
+  assert.deepEqual(store.deadGroups(st).map((g) => g.id), [], 'a skip you chose before starting does not count');
+});
+
+test('backupPatch: restores known keys, rejects damaged or non-Facebook data', () => {
+  const ok = { groups: [{ id: 'g', name: 'G', url: 'https://www.facebook.com/groups/1/' }], presets: [], syncStatus: { running: true }, junk: 1, settings: { paceMinutes: 5 } };
+  const p = store.backupPatch(ok);
+  assert.equal(p.groups.length, 1);
+  assert.ok(!('syncStatus' in p) && !('junk' in p));
+  assert.equal(p.settings.paceMinutes, 5);
+  assert.equal(p.settings.dailyLimit, store.DEFAULT_SETTINGS.dailyLimit);
+  assert.throws(() => store.backupPatch([]), /not a GroupShare/);
+  assert.throws(() => store.backupPatch({ groups: {} }), /not a GroupShare/);
+  assert.throws(() => store.backupPatch({ groups: [], presets: 'x' }), /presets/);
+  assert.throws(() => store.backupPatch({ groups: [{ id: 'g', name: 'G', url: 'javascript:alert(1)' }] }), /not Facebook/);
+  assert.throws(() => store.backupPatch({ groups: [], posts: [{ id: 'p', url: 'https://evil.com/' }] }), /not Facebook/);
+});
+
+test('nextReminder: after the pacing wait, or tomorrow once the daily limit is reached', () => {
+  const st = state();
+  const at = Date.parse('2026-12-06T12:00:00');
+  st.settings.paceMinutes = 3;
+  st.settings.dailyLimit = 2;
+  const done = { groupId: 'g1', status: 'submitted', submittedAt: new Date(at - 60000).toISOString() };
+  st.sessions.push({ id: 's', status: 'running', createdAt: 'x', tasks: [done, { groupId: 'g2', status: 'ready' }] });
+  assert.deepEqual(store.nextReminder(st, at), { at: at + 120000, kind: 'next', left: 1, groupId: 'g2' });
+  st.sessions[0].tasks.unshift({ ...done });
+  const r = store.nextReminder(st, at);
+  assert.equal(r.kind, 'day');
+  assert.equal(new Date(r.at).getDate(), 7);
+  st.sessions[0].tasks[2].status = 'awaiting_user';
+  assert.equal(store.nextReminder(st, at), null, 'the group is open: no reminder');
+});

@@ -19,6 +19,10 @@ Chrome extension (Manifest V3, vanilla JS, no build step) that organizes sharing
 - **Group tags and rules:** in Groups, press *Edit* on a group to give it tags (e.g. *Putatan, Buy & Sell*) and rules notes (e.g. *weekends only*). Add whole tags at once when choosing groups; the rules show in the panel before you open that group.
 - **Group performance:** each group shows posted / pending / failed counts, its accepted rate and last share. Sort by *Best accepted first* to find the groups worth keeping.
 - **Safe pacing and daily limit** (Settings): after each share the next group waits (default 3 minutes, with a countdown) and opens by itself if auto-next is on. Past the daily limit (default 20) GroupShare warns you and stops opening groups by itself.
+- **Groups that stopped working:** when a group's last 3 shares failed or were skipped, the Groups tab suggests marking it *Unavailable* and taking it out of presets (or *Keep them*).
+- **Keyboard shortcuts:** after posting in the group you opened, press **Alt+Shift+P** (submitted) or **Alt+Shift+A** (needs admin approval). Change them at `chrome://extensions/shortcuts`.
+- **Reminders:** with notifications on, Chrome reminds you when the pacing wait is over and the next group is ready, and at 8 AM the next day when the daily limit stopped a session. Click the reminder to open the panel.
+- **Backup and restore** (Settings): *Download backup* saves everything to a JSON file; *Restore backup* checks the file and replaces this browser's data with it.
 - Not seeing the button? Reload the extension in `chrome://extensions`, refresh Facebook, and check the page console (F12) for `[GroupShare Pro]` lines.
 - If the post's link can't be read (Facebook often hides it until you hover the time), paste it from the post's ··· menu → Copy link.
 
@@ -34,8 +38,8 @@ The extension never clicks, types or posts on Facebook, and it never reads cooki
 ## Layout
 | Path | What |
 |---|---|
-| `manifest.json` | Permissions: storage, sidePanel, scripting, notifications; host access to facebook.com only |
-| `background/service-worker.js` | Toolbar badge, checkpoint auto-pause, history pruning, and the validated message API used by Multi-Share. Stateless (MV3 workers get suspended) |
+| `manifest.json` | Permissions: storage, sidePanel, scripting, notifications, alarms; keyboard commands; host access to facebook.com only |
+| `background/service-worker.js` | Toolbar badge, checkpoint auto-pause, reminders, keyboard shortcuts, history pruning, and the validated message API used by Multi-Share. Stateless (MV3 workers get suspended) |
 | `content/multishare.js` | On facebook.com: Multi-Share button + group picker, and the group import bar on /groups/joins/ |
 | `lib/store.js` | Data model + queue/duplicate/history logic (pure, tested) |
 | `lib/facebook.js` | Post/group URL validation, share-dialog URL, page reader |
@@ -43,9 +47,10 @@ The extension never clicks, types or posts on Facebook, and it never reads cooki
 | `popup/` | Quick status + open workspace |
 | `ui/base.css` | Design tokens and components: see `DESIGN.md` |
 | `scripts/make-icons.mjs` | Regenerates `assets/icons/*.png` |
+| `docs/PRIVACY.md`, `docs/STORE_LISTING.md` | Privacy policy and the Chrome Web Store submission kit |
 
 ## Test
 ```
 node --test test/
 ```
-Covers URL parsing, duplicate protection, task/session transitions, pause/cancel, history pruning and CSV export.
+Covers URL parsing, duplicate protection, backup checks, dead-group detection, reminders, task/session transitions, pause/cancel, history pruning and CSV export.

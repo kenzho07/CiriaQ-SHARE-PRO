@@ -2,25 +2,69 @@
   "manifest_version": 3,
   "name": "GroupShare Pro",
   "short_name": "GroupShare",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Share any Facebook post (yours, a Page's or another person's) to the groups you choose. You confirm every share. By CiriaQ Technologies.",
   "author": "CiriaQ Technologies",
+  "homepage_url": "https://github.com/kenzho07/CiriaQ-SHARE-PRO",
   "minimum_chrome_version": "116",
-  "icons": { "16": "assets/icons/icon16.png", "48": "assets/icons/icon48.png", "128": "assets/icons/icon128.png" },
+  "icons": {
+    "16": "assets/icons/icon16.png",
+    "48": "assets/icons/icon48.png",
+    "128": "assets/icons/icon128.png"
+  },
   "action": {
     "default_title": "GroupShare Pro",
     "default_popup": "popup/popup.html",
-    "default_icon": { "16": "assets/icons/icon16.png", "48": "assets/icons/icon48.png" }
+    "default_icon": {
+      "16": "assets/icons/icon16.png",
+      "48": "assets/icons/icon48.png"
+    }
   },
-  "side_panel": { "default_path": "sidepanel/index.html" },
-  "background": { "service_worker": "background/service-worker.js", "type": "module" },
-  "content_scripts": [{
-    "matches": ["https://www.facebook.com/*", "https://web.facebook.com/*"],
-    "js": ["content/multishare.js"],
-    "run_at": "document_idle"
-  }],
-  "permissions": ["storage", "sidePanel", "scripting", "notifications"],
-  "host_permissions": ["https://www.facebook.com/*", "https://web.facebook.com/*", "https://m.facebook.com/*"],
+  "side_panel": {
+    "default_path": "sidepanel/index.html"
+  },
+  "background": {
+    "service_worker": "background/service-worker.js",
+    "type": "module"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://www.facebook.com/*",
+        "https://web.facebook.com/*"
+      ],
+      "js": [
+        "content/multishare.js"
+      ],
+      "run_at": "document_idle"
+    }
+  ],
+  "commands": {
+    "record-submitted": {
+      "suggested_key": {
+        "default": "Alt+Shift+P"
+      },
+      "description": "Record the open group as submitted"
+    },
+    "record-pending": {
+      "suggested_key": {
+        "default": "Alt+Shift+A"
+      },
+      "description": "Record the open group as needing admin approval"
+    }
+  },
+  "permissions": [
+    "storage",
+    "sidePanel",
+    "scripting",
+    "notifications",
+    "alarms"
+  ],
+  "host_permissions": [
+    "https://www.facebook.com/*",
+    "https://web.facebook.com/*",
+    "https://m.facebook.com/*"
+  ],
   "content_security_policy": {
     "extension_pages": "script-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'"
   }

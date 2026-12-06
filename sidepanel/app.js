@@ -279,6 +279,7 @@ const screens = {
               <button class="btn" data-act="task-pending" data-id="${cur.id}">Needs admin approval</button>
               <button class="btn" data-act="task-failed" data-id="${cur.id}">It failed</button>
               <button class="btn" data-act="task-skip" data-id="${cur.id}">Skip group</button></div>
+            <p class="help">Shortcuts: <kbd>Alt+Shift+P</kbd> submitted · <kbd>Alt+Shift+A</kbd> needs approval. Change them at chrome://extensions/shortcuts.</p>
             <div class="row wrap"><button class="btn btn-sm btn-ghost" data-act="open-share" data-id="${cur.id}">Reopen group</button>
               <button class="btn btn-sm btn-ghost" data-act="copy-msg">Copy text + link</button>
               ${s.firstComment ? `<button class="btn btn-sm btn-ghost" data-act="copy-comment">Copy first comment</button>` : ''}</div>`}
@@ -322,6 +323,7 @@ const screens = {
           <button class="btn" type="button" data-act="group-from-tab">Add the group open in this tab</button></div>
       </form>
       ${S.fbAccount ? `<p class="small muted">Groups of <strong>${esc(S.fbAccount.name)}</strong>, the profile or Page open on Facebook.${S.groups.length > mine.length ? ` ${S.groups.length - mine.length} other group${S.groups.length - mine.length === 1 ? ' belongs' : 's belong'} to other accounts and ${S.groups.length - mine.length === 1 ? 'is' : 'are'} hidden.` : ''}</p>` : ''}
+      ${deadNotice(mine)}
       ${mine.length ? `
         <div class="filters"><div class="field"><label for="g-search2">Search</label>
             <input id="g-search2" class="input" type="search" data-filter="#g-manage"></div>
@@ -422,20 +424,34 @@ const screens = {
         <div class="field"><label for="st-limit">Daily limit</label><select id="st-limit" class="select" data-change="setting" data-key="dailyLimit">
           ${[0, 10, 15, 20, 30, 50].map((n) => `<option value="${n}" ${+s.dailyLimit === n ? 'selected' : ''}>${n ? `${n} groups a day` : 'No limit'}</option>`).join('')}</select>
           <p class="help">GroupShare warns you and stops opening groups by itself once you reach it.</p></div>
-        ${chk('notifications', 'Notifications', 'Tell me when a session pauses because of a Facebook security check.')}
+        ${chk('notifications', 'Notifications', 'Remind me when the next group is ready after the pacing wait, or when a new day starts and groups are still left. Also tell me when a Facebook security check pauses a session.')}
         <div class="field"><label for="st-ret">Keep history for</label><select id="st-ret" class="select" data-change="setting" data-key="historyRetentionDays">
           ${[30, 90, 180, 365].map((d) => `<option value="${d}" ${+s.historyRetentionDays === d ? 'selected' : ''}>${d} days</option>`).join('')}</select></div>
       </section>
       <section class="card stack"><h2 class="section-title">Your data</h2>
         <p class="small">All data stays in this browser. There is no GroupShare Pro account or server.</p>
         <div class="row wrap"><button class="btn" data-act="backup">Download backup</button>
-          <button class="btn btn-danger" data-act="clear-all">Delete all data</button></div></section>
+          <button class="btn" data-act="restore">Restore backup</button>
+          <button class="btn btn-danger" data-act="clear-all">Delete all data</button></div>
+        <input id="restore-file" type="file" accept=".json,application/json" data-change="restore" hidden></section>
       <section class="card stack small"><h2 class="section-title">Privacy</h2>
         <p>GroupShare Pro never asks for your Facebook password and never reads cookies, tokens or messages. It only reads the post or group page you are looking at, when you press a button, and it never clicks or posts on Facebook for you.</p></section>
       <section class="card stack small"><h2 class="section-title">About</h2>
         <p>GroupShare Pro ${esc(chrome.runtime.getManifest().version)}, by CiriaQ Technologies.</p></section>`;
   },
 };
+
+// Groups that failed or were skipped 3 times in a row: suggest marking them unavailable (and out of presets).
+function deadNotice(mine) {
+  const ids = new Set(mine.map((g) => g.id));
+  const dead = store.deadGroups(S).filter((g) => ids.has(g.id));
+  if (!dead.length) return '';
+  return `<div class="callout warn stack" role="status"><strong>${dead.length === 1 ? '1 group isn’t working' : `${dead.length} groups aren’t working`}</strong>
+    <p class="small">The last 3 shares to ${dead.length === 1 ? 'this group' : 'these groups'} failed or were skipped. ${dead.length === 1 ? 'It' : 'They'} may be closed, may not allow shares, or you may have left.</p>
+    <ul class="small">${dead.map((g) => `<li><a href="${esc(g.url)}" target="_blank" rel="noopener">${esc(g.name)}</a></li>`).join('')}</ul>
+    <div class="row wrap"><button class="btn btn-sm btn-primary" data-act="dead-unavailable">Mark unavailable and remove from presets</button>
+      <button class="btn btn-sm btn-ghost" data-act="dead-keep">Keep them</button></div></div>`;
+}
 
 // "3 posted · 1 pending · 1 failed · 80% accepted · last Dec 6": what the Groups tab shows per group.
 function statLine(r) {
@@ -677,6 +693,20 @@ const actions = {
   async backup() {
     download(`groupshare-backup-${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify(await chrome.storage.local.get(null), null, 2), 'application/json');
   },
+  restore: () => document.getElementById('restore-file').click(),
+  async 'dead-unavailable'() {
+    const ids = new Set(store.deadGroups(S).filter((g) => myGroups().includes(g)).map((g) => g.id));
+    const t = store.now();
+    await commit({
+      groups: S.groups.map((g) => (ids.has(g.id) ? { ...g, eligibility: 'unavailable', last_verified_at: t } : g)),
+      presets: S.presets.map((p) => ({ ...p, group_ids: p.group_ids.filter((id) => !ids.has(id)) })),
+    });
+    toast(`${ids.size} group${ids.size === 1 ? '' : 's'} marked unavailable. Set ${ids.size === 1 ? 'it' : 'them'} back to Eligible any time.`);
+  },
+  async 'dead-keep'() {
+    const ids = new Set(store.deadGroups(S).map((g) => g.id));
+    await commit({ groups: S.groups.map((g) => (ids.has(g.id) ? { ...g, keptAt: store.now() } : g)) });
+  },
   async 'clear-all'() {
     if (!confirm('Delete all groups, presets, sessions and history from this browser? This cannot be undone. Download a backup first if unsure.')) return;
     await chrome.storage.local.clear();
@@ -685,6 +715,26 @@ const actions = {
     toast('All data deleted.');
   },
 };
+
+// Replaces everything in this browser with a backup file, after checking it and asking first.
+async function restoreBackup(input) {
+  const file = input.files[0];
+  input.value = ''; // choosing the same file again still fires change
+  if (!file) return;
+  let patch;
+  try {
+    if (file.size > 10e6) throw new Error('This file is too big to be a GroupShare Pro backup.');
+    patch = store.backupPatch(JSON.parse(await file.text()));
+  } catch (e) { return toast(e instanceof SyntaxError ? 'This file is not a GroupShare Pro backup.' : e.message); }
+  if (S.sessions.some((s) => s.status === 'running' || s.status === 'paused')) return toast('Finish or stop the current session before restoring a backup.');
+  const n = (k) => (patch[k] || []).length;
+  if (!confirm(`Restore “${file.name}”?\n\nIt has ${n('groups')} groups, ${n('presets')} presets, ${n('templates')} templates and ${n('sessions')} sessions.\n\nEverything GroupShare Pro has in this browser now will be replaced. Download a backup first if unsure.`)) return;
+  await chrome.storage.local.clear();
+  await store.save(patch);
+  S = await store.load();
+  go('dashboard');
+  toast('Backup restored.');
+}
 
 function setReviewTask(id, status, skipReason) {
   ui.review = { ...ui.review, tasks: ui.review.tasks.map((t) => (t.id === id ? { ...t, status, skipReason } : t)) };
@@ -778,6 +828,7 @@ document.addEventListener('change', async (e) => {
   if (k === 'elig-filter') { ui.eligFilter = el.value; return render(); }
   if (k === 'tag-filter') { ui.tagFilter = el.value; return render(); }
   if (k === 'group-sort') { ui.groupSort = el.value; return render(); }
+  if (k === 'restore') return restoreBackup(el);
   if (k === 'use-template') {
     const t = S.templates.find((x) => x.id === el.value);
     if (t) { draft().message = t.text; return commit({ draft: S.draft }); }
@@ -834,6 +885,25 @@ setInterval(() => {
   const cur = s?.status === 'running' && store.currentTask(s);
   if (cur && cur.status === STATUS.READY && ui.autoOpen === cur.id) { ui.autoOpen = null; openShare(s, cur); }
 }, 1000);
+
+// Keyboard shortcuts (manifest "commands"), forwarded by the service worker. Same as pressing the outcome button,
+// so auto-next and pacing still apply. Only records a result for a group you have opened.
+chrome.runtime.onMessage.addListener((msg, sender, reply) => {
+  if (msg?.type !== 'shortcut' || sender.id !== chrome.runtime.id || sender.tab || !S) return false;
+  const s = progressSession();
+  const cur = s?.status === 'running' && store.currentTask(s);
+  if (!cur || cur.status !== STATUS.AWAITING) {
+    toast('Open the group first, then use the shortcut after you post.');
+    reply({ handled: true });
+    return false;
+  }
+  const to = msg.outcome === 'pending' ? STATUS.PENDING : STATUS.SUBMITTED;
+  if (route !== 'progress') go('progress', { sessionId: s.id });
+  taskAct(to, to === STATUS.PENDING ? 'pending approval' : 'submitted', 'keyboard shortcut')({ dataset: { id: cur.id } })
+    .then(() => toast(`Recorded: ${STATUS_LABEL[to]}.`));
+  reply({ handled: true });
+  return false;
+});
 
 chrome.tabs.onActivated.addListener(refreshFbStatus);
 chrome.tabs.onUpdated.addListener((_id, info) => info.status === 'complete' && refreshFbStatus());
