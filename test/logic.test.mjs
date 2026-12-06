@@ -13,6 +13,8 @@ test('post URLs: supported forms normalize, tracking params dropped', () => {
   assert.equal(parsePostUrl('https://www.facebook.com/share/p/AbC12/').type, 'post');
   assert.equal(parsePostUrl('https://www.facebook.com/watch?v=42').ref, 'video/42');
   assert.equal(parsePostUrl('https://www.facebook.com/reel/77').type, 'reel');
+  assert.deepEqual(parsePostUrl('https://www.facebook.com/groups/123/?multi_permalinks=456&hoisted_section_header_type=x&__cft__[0]=z'),
+    { url: 'https://www.facebook.com/groups/123/posts/456', ref: 'groups/123/posts/456', type: 'group post' });
   // another person's post copied from ··· → Copy link
   assert.equal(parsePostUrl('https://www.facebook.com/permalink.php?story_fbid=pfbid0AbC12&id=1000').ref, 'story/pfbid0AbC12');
 });

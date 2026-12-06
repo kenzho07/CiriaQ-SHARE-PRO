@@ -13,15 +13,15 @@ Chrome extension (Manifest V3, vanilla JS, no build step) that organizes sharing
   1. *Select Groups To Share With*: search, **+ Add** per group, Select all, Reset, a **Your list** of chips, **Presets** menu and **Save as Preset**.
   2. *Share to Multiple Groups*: post link, optional **post text** and optional **first comment**.
   3. The groups go to the GroupShare queue; **Open GroupShare panel** walks through them. The panel copies the first comment for you after each share.
-- **Helper on the share dialog:** each Facebook share dialog opened by GroupShare shows a card (top-right) with "GroupShare · 2 of 60", the group to pick, **Copy group name / message / first comment**, and the result buttons (**✓ Posted, Needs approval, It failed, Skip group**). Tapping a result opens the next group's dialog in the same tab. "Facebook showed a warning" pauses the session. The card shows on the share tab even when Facebook redirects sharer.php to the feed's "Create post". You still pick the group (under your name: **Feed → Group**) and press Post on Facebook.
+- **Posting in each group:** the panel opens the group's own page and copies your text plus the post link. Click **Write something…**, paste, wait for Facebook's preview of the post, and press **Post**. Because you post from inside the group, it lands in that group (Facebook's share window would start on your own Feed instead).
 - Not seeing the button? Reload the extension in `chrome://extensions`, refresh Facebook, and check the page console (F12) for `[GroupShare Pro]` lines.
 - If the post's link can't be read (Facebook often hides it until you hover the time), paste it from the post's ··· menu → Copy link.
 
 ## How sharing works
 Facebook has no official API for posting into arbitrary groups, and scripted clicking in its UI risks the account. So every share is **user-assisted**:
 
-1. The extension opens Facebook's official share dialog (`sharer.php`) and copies your message.
-2. You pick the group as the destination (**Group**, or **Share to groups** in Post settings), paste, and post. With no group selected, Facebook posts on your own profile or Page.
+1. The extension opens the group's page and copies your text plus the post link.
+2. In the group you click **Write something…**, paste, and post. Facebook shows the original post as a preview.
 3. You record the result: *Submitted*, *Needs admin approval*, *Failed* or *Skip*.
 
 The extension never clicks, types or posts on Facebook, and it never reads cookies, tokens or passwords. If a Facebook tab hits a checkpoint/CAPTCHA page, all running sessions pause automatically (the service worker watches tab URLs).

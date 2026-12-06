@@ -1,5 +1,5 @@
 import * as store from '../lib/store.js';
-import { parsePostUrl, parseGroupUrl, sharerUrl, readPageContext } from '../lib/facebook.js';
+import { parsePostUrl, parseGroupUrl, readPageContext } from '../lib/facebook.js';
 
 const { STATUS, STATUS_LABEL, ELIGIBILITY } = store;
 const view = document.getElementById('view');
@@ -14,6 +14,8 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ESC[c]);
 const badge = (status, label) => `<span class="badge b-${esc(status)}">${esc(label ?? STATUS_LABEL[status] ?? status)}</span>`;
 const fmt = (iso) => (iso ? new Date(iso).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) : 'Never');
 const groupById = (id) => S.groups.find((g) => g.id === id);
+// What gets pasted into the group: the user's text, then the post link (Facebook turns it into a preview of the post).
+const shareText = (s) => [s.message, postById(s.postId)?.url].filter(Boolean).join('\n\n');
 const postById = (id) => S.posts.find((p) => p.id === id) || (S.draft?.post?.id === id ? S.draft.post : null);
 const draft = () => (S.draft ||= store.newDraft(S.settings));
 const activeSession = () => S.sessions.find((s) => s.status === 'running' || s.status === 'paused');
@@ -43,7 +45,7 @@ function go(r, opts = {}) {
 
 async function copy(text) {
   if (!text) return;
-  try { await navigator.clipboard.writeText(text); toast('Message copied. Paste it into Facebook’s share box.'); }
+  try { await navigator.clipboard.writeText(text); toast('Text and post link copied. In the group, click “Write something…” and paste.'); }
   catch { toast('Could not copy automatically. Select the message and copy it.'); }
 }
 
@@ -243,10 +245,10 @@ const screens = {
           <div class="row-between"><span class="section-title">Now sharing to</span>${badge(cur.status)}</div>
           <strong>${esc(g?.name)}</strong>
           ${cur.status === STATUS.READY ? `
-            <ol class="steps-text small"><li>Open Facebook’s share dialog (your message is copied).</li>
-              <li>Pick <strong>${esc(g?.name)}</strong> as the destination: under your name tap <strong>Feed</strong> → <strong>Group</strong> (or “Share to groups” in Post settings), paste the message, and post. With no group selected, Facebook posts on your own profile or Page.</li>
+            <ol class="steps-text small"><li>Open the group (your text and the post link are copied).</li>
+              <li>In the group, click <strong>Write something…</strong>, paste (Ctrl+V), wait for the post preview, and press <strong>Post</strong>.</li>
               <li>Come back here and record what happened.</li></ol>
-            <div class="row wrap"><button class="btn btn-primary" data-act="open-share" data-id="${cur.id}">Open share dialog</button>
+            <div class="row wrap"><button class="btn btn-primary" data-act="open-share" data-id="${cur.id}">Open group</button>
               <button class="btn btn-ghost" data-act="task-skip" data-id="${cur.id}">Skip group</button></div>`
           : ui.failing === cur.id ? `
             <div class="field"><label for="fail-reason">What went wrong?</label>
@@ -255,13 +257,13 @@ const screens = {
             <div class="row"><button class="btn btn-danger" data-act="task-fail-confirm" data-id="${cur.id}">Record failure</button>
               <button class="btn btn-ghost" data-act="task-fail-cancel">Back</button></div>`
           : `
-            <p class="small">Did it post in <strong>${esc(g?.name)}</strong> (not on your own profile or Page)?</p>
+            <p class="small">Did it post in <strong>${esc(g?.name)}</strong>?</p>
             <div class="outcomes"><button class="btn btn-primary" data-act="task-submitted" data-id="${cur.id}">Yes, submitted</button>
               <button class="btn" data-act="task-pending" data-id="${cur.id}">Needs admin approval</button>
               <button class="btn" data-act="task-failed" data-id="${cur.id}">It failed</button>
               <button class="btn" data-act="task-skip" data-id="${cur.id}">Skip group</button></div>
-            <div class="row wrap"><button class="btn btn-sm btn-ghost" data-act="open-share" data-id="${cur.id}">Reopen dialog</button>
-              ${s.message ? `<button class="btn btn-sm btn-ghost" data-act="copy-msg">Copy message</button>` : ''}
+            <div class="row wrap"><button class="btn btn-sm btn-ghost" data-act="open-share" data-id="${cur.id}">Reopen group</button>
+              <button class="btn btn-sm btn-ghost" data-act="copy-msg">Copy text + link</button>
               ${s.firstComment ? `<button class="btn btn-sm btn-ghost" data-act="copy-comment">Copy first comment</button>` : ''}</div>`}
         </section>` : ''}
       ${open ? `<div class="actions-bar">${s.status === 'running'
@@ -370,7 +372,7 @@ const screens = {
           <input id="st-id" class="input" data-change="setting" data-key="defaultIdentity" value="${esc(s.defaultIdentity)}"></div>
         ${chk('duplicateProtection', 'Duplicate protection', 'Skip groups that already got this post from the same identity.')}
         ${chk('confirmBeforeStart', 'Confirm before starting a session')}
-        ${chk('autoNext', 'Open the next group automatically', 'After you record a result, the next group’s share dialog opens and the message is copied. You still post each one.')}
+        ${chk('autoNext', 'Open the next group automatically', 'After you record a result, the next group opens and your text and the post link are copied. You still post each one.')}
         ${chk('notifications', 'Notifications', 'Tell me when a session pauses because of a Facebook security check.')}
         <div class="field"><label for="st-ret">Keep history for</label><select id="st-ret" class="select" data-change="setting" data-key="historyRetentionDays">
           ${[30, 90, 180, 365].map((d) => `<option value="${d}" ${+s.historyRetentionDays === d ? 'selected' : ''}>${d} days</option>`).join('')}</select></div>
@@ -422,19 +424,18 @@ const OUTCOMES = new Set([STATUS.SUBMITTED, STATUS.PENDING, STATUS.FAILED, STATU
 const taskAct = (to, action, details) => async (el) => {
   const id = progressSession().id;
   await updateSession(id, (s) => store.transition(s, el.dataset.id, to, details), action, el.dataset.id, details);
-  // Auto-next: once a group has its result, open the next group's share dialog. The user still posts it.
+  // Auto-next: once a group has its result, open the next group's page. The user still posts it.
   const s = S.sessions.find((x) => x.id === id);
   const next = s?.status === 'running' && store.currentTask(s);
   if (S.settings.autoNext && OUTCOMES.has(to) && next) await openShare(s, next);
 };
 
 async function openShare(s, t) {
-  if (t.status === STATUS.READY) await updateSession(s.id, (x) => store.transition(x, t.id, STATUS.AWAITING), 'opened share dialog', t.id);
+  if (t.status === STATUS.READY) await updateSession(s.id, (x) => store.transition(x, t.id, STATUS.AWAITING), 'opened group', t.id);
   if (ui.shareTabId) chrome.tabs.remove(ui.shareTabId).catch(() => {}); // close the previous group's dialog tab
-  ui.shareTabId = (await chrome.tabs.create({ url: sharerUrl(postById(s.postId).url) })).id;
-  // Lets the helper card on that tab (content/multishare.js) know which group it is for.
-  await store.save({ shareTab: { tabId: ui.shareTabId, sessionId: s.id, taskId: t.id } });
-  copy(s.message);
+  // The group's own page: whatever is posted there lands in the group (Facebook's share window starts on your own Feed).
+  ui.shareTabId = (await chrome.tabs.create({ url: groupById(t.groupId).url })).id;
+  copy(shareText(s));
 }
 
 // ---------- actions ----------
@@ -515,7 +516,7 @@ const actions = {
     const s = progressSession();
     await openShare(s, s.tasks.find((x) => x.id === el.dataset.id));
   },
-  'copy-msg': () => copy(progressSession().message),
+  'copy-msg': () => copy(shareText(progressSession())),
   async 'copy-comment'() {
     try { await navigator.clipboard.writeText(progressSession().firstComment); toast('First comment copied. Paste it under the post once it’s live.'); }
     catch { toast('Could not copy automatically.'); }
