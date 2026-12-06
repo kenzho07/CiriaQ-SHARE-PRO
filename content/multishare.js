@@ -580,7 +580,7 @@
   let helper = null;
 
   async function refreshHelper() {
-    if (!location.pathname.startsWith('/sharer')) { helper?.host.remove(); helper = null; return; }
+    // No URL check: Facebook now redirects sharer.php to the feed's "Create post". The worker answers only for the share tab.
     const st = await send({ type: 'helper-state' });
     if (st.error || st.none) { helper?.host.remove(); helper = null; return; }
     if (!helper) {
@@ -626,7 +626,7 @@
     } else {
       body = [
         el('div', {}, el('div', { class: 'label', text: 'Now sharing to' }), el('div', { class: 'group', text: st.groupName })),
-        el('ol', {}, el('li', { text: 'Pick this group as the destination: choose “Group” (or, in Post settings, tap “Share to groups”), search this name and select it.' }),
+        el('ol', {}, el('li', { text: 'Under your name in “Create post”, tap “Feed” and change it to “Group” (or “Share to groups” in Post settings). Search this name and select it.' }),
           el('li', { text: 'Paste the message, then press Share / Post on Facebook.' }),
           el('li', { text: 'Check it went to this group, then tap what happened below. The next group opens here.' })),
         el('p', { class: 'note', text: 'If no group is selected, Facebook posts it on your own profile or Page instead.' }),
@@ -650,7 +650,7 @@
 
   // The side panel and this card can both record results: redraw when the queue changes.
   chrome.storage.onChanged.addListener((changes, area) => {
-    if (area === 'local' && (changes.sessions || changes.shareTab) && location.pathname.startsWith('/sharer')) refreshHelper();
+    if (area === 'local' && (changes.sessions || changes.shareTab)) refreshHelper();
   });
 
   // ---------- run ----------

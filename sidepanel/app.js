@@ -244,7 +244,7 @@ const screens = {
           <strong>${esc(g?.name)}</strong>
           ${cur.status === STATUS.READY ? `
             <ol class="steps-text small"><li>Open Facebook’s share dialog (your message is copied).</li>
-              <li>Pick <strong>${esc(g?.name)}</strong> as the destination (“Group”, or “Share to groups” in Post settings), paste the message, and post. With no group selected, Facebook posts on your own profile or Page.</li>
+              <li>Pick <strong>${esc(g?.name)}</strong> as the destination: under your name tap <strong>Feed</strong> → <strong>Group</strong> (or “Share to groups” in Post settings), paste the message, and post. With no group selected, Facebook posts on your own profile or Page.</li>
               <li>Come back here and record what happened.</li></ol>
             <div class="row wrap"><button class="btn btn-primary" data-act="open-share" data-id="${cur.id}">Open share dialog</button>
               <button class="btn btn-ghost" data-act="task-skip" data-id="${cur.id}">Skip group</button></div>`
