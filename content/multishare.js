@@ -89,11 +89,31 @@
   let added = 0;
 
   const postContext = (shareBtn) => shareBtn.closest('[aria-posinset], [role="article"], [role="dialog"]') || document;
-  function findPostUrl(ctx) {
+  function scanPostLinks(ctx) {
+    let fromComment = '';
     for (const a of ctx.querySelectorAll('a[href]')) {
-      if (FB_ORIGIN.test(a.href) && POST_LINK.test(a.href) && !/comment_id=/.test(a.href)) return a.href;
+      if (!FB_ORIGIN.test(a.href) || !POST_LINK.test(a.href)) continue;
+      if (!/comment_id=/.test(a.href)) return a.href;
+      fromComment ||= a.href; // a comment's link is the post's link plus ?comment_id=
     }
-    return POST_LINK.test(location.href) ? location.href : '';
+    if (!fromComment) return '';
+    const u = new URL(fromComment);
+    u.searchParams.delete('comment_id');
+    u.searchParams.delete('reply_comment_id');
+    return u.href;
+  }
+
+  async function findPostUrl(ctx) {
+    let url = scanPostLinks(ctx);
+    if (!url && ctx !== document) {
+      // Facebook fills in the timestamp's real link only on hover: send the same hover a mouse would. Read-only, never a click.
+      const hidden = [...ctx.querySelectorAll('a[href="#"], a[role="link"]:not([href])')].slice(0, 12);
+      for (const a of hidden) a.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }));
+      await new Promise((r) => setTimeout(r, 400));
+      url = scanPostLinks(ctx);
+      for (const a of hidden) a.dispatchEvent(new MouseEvent('mouseout', { bubbles: true }));
+    }
+    return url || (POST_LINK.test(location.href) ? location.href : '');
   }
 
   function addButton(shareBtn) {
@@ -104,10 +124,10 @@
     const btn = el('button', { class: 'btn btn-primary ms', type: 'button', title: 'Share this post to several of your groups' });
     btn.innerHTML = ICON; // static markup, no page data
     btn.append(el('span', { text: 'Multi-Share' }));
-    btn.addEventListener('click', (e) => {
+    btn.addEventListener('click', async (e) => {
       e.preventDefault();
       e.stopPropagation();
-      openPicker(findPostUrl(postContext(shareBtn)), btn);
+      openPicker(await findPostUrl(postContext(shareBtn)), btn);
     });
     root.append(btn);
     anchor.after(host);
