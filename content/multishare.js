@@ -626,9 +626,10 @@
     } else {
       body = [
         el('div', {}, el('div', { class: 'label', text: 'Now sharing to' }), el('div', { class: 'group', text: st.groupName })),
-        el('ol', {}, el('li', { text: 'At the top of the dialog, change “Feed” to Group, then search this name and pick it.' }),
-          el('li', { text: 'Paste the message, then press Next and Post on Facebook.' }),
-          el('li', { text: 'Tap what happened below. The next group opens here.' })),
+        el('ol', {}, el('li', { text: 'Pick this group as the destination: choose “Group” (or, in Post settings, tap “Share to groups”), search this name and select it.' }),
+          el('li', { text: 'Paste the message, then press Share / Post on Facebook.' }),
+          el('li', { text: 'Check it went to this group, then tap what happened below. The next group opens here.' })),
+        el('p', { class: 'note', text: 'If no group is selected, Facebook posts it on your own profile or Page instead.' }),
         el('div', { class: 'copies' }, copyBtn('Copy group name', st.groupName),
           st.message ? copyBtn('Copy message', st.message) : null,
           st.firstComment ? copyBtn('Copy first comment', st.firstComment) : null),

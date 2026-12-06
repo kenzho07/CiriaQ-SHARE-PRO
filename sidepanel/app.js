@@ -244,18 +244,18 @@ const screens = {
           <strong>${esc(g?.name)}</strong>
           ${cur.status === STATUS.READY ? `
             <ol class="steps-text small"><li>Open Facebook’s share dialog (your message is copied).</li>
-              <li>Choose <strong>Share to a group</strong> → <strong>${esc(g?.name)}</strong>, paste the message, and post.</li>
+              <li>Pick <strong>${esc(g?.name)}</strong> as the destination (“Group”, or “Share to groups” in Post settings), paste the message, and post. With no group selected, Facebook posts on your own profile or Page.</li>
               <li>Come back here and record what happened.</li></ol>
             <div class="row wrap"><button class="btn btn-primary" data-act="open-share" data-id="${cur.id}">Open share dialog</button>
               <button class="btn btn-ghost" data-act="task-skip" data-id="${cur.id}">Skip group</button></div>`
           : ui.failing === cur.id ? `
             <div class="field"><label for="fail-reason">What went wrong?</label>
-              <select id="fail-reason" class="select">${['Group does not allow this share', 'Share option was not available', 'Facebook showed an error', 'Network problem', 'Other']
+              <select id="fail-reason" class="select">${['Group does not allow this share', 'Share option was not available', 'Posted on my profile or Page instead', 'Facebook showed an error', 'Network problem', 'Other']
                 .map((x) => `<option>${x}</option>`).join('')}</select></div>
             <div class="row"><button class="btn btn-danger" data-act="task-fail-confirm" data-id="${cur.id}">Record failure</button>
               <button class="btn btn-ghost" data-act="task-fail-cancel">Back</button></div>`
           : `
-            <p class="small">Did Facebook accept the share?</p>
+            <p class="small">Did it post in <strong>${esc(g?.name)}</strong> (not on your own profile or Page)?</p>
             <div class="outcomes"><button class="btn btn-primary" data-act="task-submitted" data-id="${cur.id}">Yes, submitted</button>
               <button class="btn" data-act="task-pending" data-id="${cur.id}">Needs admin approval</button>
               <button class="btn" data-act="task-failed" data-id="${cur.id}">It failed</button>

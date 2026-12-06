@@ -21,7 +21,7 @@ Chrome extension (Manifest V3, vanilla JS, no build step) that organizes sharing
 Facebook has no official API for posting into arbitrary groups, and scripted clicking in its UI risks the account. So every share is **user-assisted**:
 
 1. The extension opens Facebook's official share dialog (`sharer.php`) and copies your message.
-2. You choose **Share to a group** → the group, paste, and post.
+2. You pick the group as the destination (**Group**, or **Share to groups** in Post settings), paste, and post. With no group selected, Facebook posts on your own profile or Page.
 3. You record the result: *Submitted*, *Needs admin approval*, *Failed* or *Skip*.
 
 The extension never clicks, types or posts on Facebook, and it never reads cookies, tokens or passwords. If a Facebook tab hits a checkpoint/CAPTCHA page, all running sessions pause automatically (the service worker watches tab URLs).
