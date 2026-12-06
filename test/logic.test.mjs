@@ -1,0 +1,117 @@
+// Run: node --test test/
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { parsePostUrl, parseGroupUrl, sharerUrl, isCheckpointUrl } from '../lib/facebook.js';
+import * as store from '../lib/store.js';
+
+test('post URLs: supported forms normalize, tracking params dropped', () => {
+  assert.deepEqual(parsePostUrl('https://m.facebook.com/acme/posts/pfbid02abc?__cft__=x&mibextid=y'),
+    { url: 'https://www.facebook.com/acme/posts/pfbid02abc', ref: 'acme/posts/pfbid02abc', type: 'post' });
+  assert.equal(parsePostUrl('facebook.com/permalink.php?story_fbid=123&id=456&ref=zz').url,
+    'https://www.facebook.com/permalink.php?story_fbid=123&id=456');
+  assert.equal(parsePostUrl('https://www.facebook.com/groups/abc/posts/999/').ref, 'groups/abc/posts/999');
+  assert.equal(parsePostUrl('https://www.facebook.com/share/p/AbC12/').type, 'post');
+  assert.equal(parsePostUrl('https://www.facebook.com/watch?v=42').ref, 'video/42');
+  assert.equal(parsePostUrl('https://www.facebook.com/reel/77').type, 'reel');
+});
+
+test('post URLs: rejects non-Facebook and non-post links', () => {
+  assert.throws(() => parsePostUrl(''), /Enter/);
+  assert.throws(() => parsePostUrl('https://evil.com/facebook.com/acme/posts/1'), /Only facebook/);
+  assert.throws(() => parsePostUrl('https://facebook.com.evil.com/a/posts/1'), /Only facebook/);
+  assert.throws(() => parsePostUrl('https://www.facebook.com/acme'), /not a post/);
+  assert.throws(() => parsePostUrl('javascript:alert(1)'), /valid|Only/);
+});
+
+test('group URLs', () => {
+  assert.deepEqual(parseGroupUrl('https://www.facebook.com/groups/12345/?ref=share'),
+    { url: 'https://www.facebook.com/groups/12345/', ref: 'group:12345', externalId: '12345' });
+  assert.equal(parseGroupUrl('facebook.com/groups/My.Group').ref, 'group:my.group');
+  assert.throws(() => parseGroupUrl('https://www.facebook.com/groups/feed/'), /not a group/);
+  assert.throws(() => parseGroupUrl('https://www.facebook.com/acme'), /not a group/);
+});
+
+test('sharer and checkpoint helpers', () => {
+  assert.equal(sharerUrl('https://www.facebook.com/a/posts/1?x=1&y=2'),
+    'https://www.facebook.com/sharer/sharer.php?u=https%3A%2F%2Fwww.facebook.com%2Fa%2Fposts%2F1%3Fx%3D1%26y%3D2');
+  assert.ok(isCheckpointUrl('https://www.facebook.com/checkpoint/1501092823525282/'));
+  assert.ok(!isCheckpointUrl('https://www.facebook.com/groups/checkpoint'));
+});
+
+function state() {
+  const groups = [
+    { id: 'g1', ref: 'group:a', name: 'A', eligibility: 'eligible' },
+    { id: 'g2', ref: 'group:b', name: 'B', eligibility: 'eligible' },
+    { id: 'g3', ref: 'group:c', name: 'C', eligibility: 'unavailable' },
+  ];
+  return { groups, presets: [], posts: [{ id: 'p1', ref: 'acme/posts/1', url: 'u' }], sessions: [], logs: [], settings: { ...store.DEFAULT_SETTINGS } };
+}
+const post = { id: 'p1', ref: 'acme/posts/1' };
+
+test('buildSession: unavailable groups skipped, others ready', () => {
+  const s = store.buildSession(state(), { post, groupIds: ['g1', 'g2', 'g3', 'gone'], identity: 'Me', message: '' });
+  assert.deepEqual(s.tasks.map((t) => t.status), ['ready', 'ready', 'skipped']);
+});
+
+test('duplicate protection: same post+group+identity is skipped; other identity is not; can be disabled', () => {
+  const st = state();
+  let s = store.buildSession(st, { post, groupIds: ['g1', 'g2'], identity: 'Me', message: '' });
+  s = store.setSessionStatus(s, 'running');
+  s = store.transition(s, s.tasks[0].id, 'awaiting_user');
+  s = store.transition(s, s.tasks[0].id, 'submitted');
+  s = store.transition(s, s.tasks[1].id, 'awaiting_user');
+  s = store.transition(s, s.tasks[1].id, 'failed', 'nope');
+  st.sessions.push(s);
+
+  const again = store.buildSession(st, { post, groupIds: ['g1', 'g2'], identity: ' me ', message: '' });
+  assert.equal(again.tasks[0].status, 'skipped');
+  assert.ok(again.tasks[0].duplicateOf);
+  assert.equal(again.tasks[1].status, 'ready', 'failed attempts are not duplicates');
+  assert.equal(store.buildSession(st, { post, groupIds: ['g1'], identity: 'My Page', message: '' }).tasks[0].status, 'ready');
+  st.settings.duplicateProtection = false;
+  assert.equal(store.buildSession(st, { post, groupIds: ['g1'], identity: 'Me', message: '' }).tasks[0].status, 'ready');
+});
+
+test('transitions: illegal moves throw, attempts counted, session auto-completes', () => {
+  let s = store.setSessionStatus(store.buildSession(state(), { post, groupIds: ['g1'], identity: 'Me', message: '' }), 'running');
+  const id = s.tasks[0].id;
+  assert.throws(() => store.transition(s, id, 'submitted'), /Cannot move/);
+  s = store.transition(s, id, 'awaiting_user');
+  assert.equal(s.tasks[0].attempts, 1);
+  assert.equal(store.currentTask(s).id, id);
+  s = store.transition(s, id, 'pending_approval');
+  assert.ok(s.tasks[0].submittedAt);
+  assert.equal(s.status, 'completed');
+  assert.equal(store.currentTask(s), null);
+  assert.throws(() => store.setSessionStatus(s, 'running'), /Cannot move/);
+});
+
+test('cancel and pause', () => {
+  let s = store.setSessionStatus(store.buildSession(state(), { post, groupIds: ['g1', 'g2'], identity: 'Me', message: '' }), 'running');
+  const st = { ...state(), sessions: [s] };
+  const paused = store.pauseAllRunning(st, 'checkpoint');
+  assert.equal(paused.sessions[0].status, 'paused');
+  assert.equal(paused.sessions[0].pauseReason, 'checkpoint');
+  assert.equal(paused.logs.length, 1);
+  assert.equal(store.pauseAllRunning({ ...st, sessions: paused.sessions }, 'x').changed, false);
+  s = store.setSessionStatus(paused.sessions[0], 'cancelled');
+  assert.deepEqual(s.tasks.map((t) => t.status), ['cancelled', 'cancelled']);
+  assert.equal(store.pendingCount({ sessions: [s] }), 0);
+});
+
+test('prune keeps open sessions and recent history', () => {
+  const old = new Date(Date.now() - 100 * 864e5).toISOString();
+  const st = { ...state(), sessions: [
+    { id: 'old', postId: 'p1', status: 'completed', createdAt: old, tasks: [] },
+    { id: 'open', postId: 'p1', status: 'paused', createdAt: old, tasks: [] },
+  ], logs: [{ sessionId: 'old', timestamp: old }] };
+  const r = store.prune(st, 90);
+  assert.deepEqual(r.sessions.map((s) => s.id), ['open']);
+  assert.equal(r.logs.length, 0);
+  assert.equal(r.posts.length, 1);
+});
+
+test('CSV escapes quotes/commas and neutralizes formulas', () => {
+  const csv = store.toCsv([{ a: '=HYPERLINK("x")', b: 'one, two' }]);
+  assert.equal(csv, 'a,b\n"\'=HYPERLINK(""x"")","one, two"');
+});

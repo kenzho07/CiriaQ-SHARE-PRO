@@ -1,0 +1,14 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "overused-font",
+        "value": "inter",
+        "createdAt": "2026-12-06T10:52:38.535Z",
+        "reason": "GroupShare Pro spec section 8.1 (Typography) names Inter as the primary font"
+      }
+    ]
+  }
+}

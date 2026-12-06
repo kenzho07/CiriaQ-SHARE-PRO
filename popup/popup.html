@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>GroupShare Pro</title>
+  <link rel="stylesheet" href="../ui/base.css">
+  <style>
+    body { width: 300px; padding: var(--space-4); display: grid; gap: var(--space-4); }
+    .brand { font-weight: 650; }
+    .stats { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-2); }
+    .stat { padding: var(--space-3); }
+    .stat strong { display: block; font-size: 22px; font-weight: 650; font-variant-numeric: tabular-nums; line-height: 1.2; }
+  </style>
+</head>
+<body>
+  <div class="row-between">
+    <div class="row"><img src="../assets/icons/icon48.png" alt="" width="24" height="24"><span class="brand">GroupShare Pro</span></div>
+    <span id="fb" class="badge">Checking…</span>
+  </div>
+  <div class="stats">
+    <div class="card stat"><strong id="selected" class="num">0</strong><span class="small muted">Groups selected</span></div>
+    <div class="card stat"><strong id="pending" class="num">0</strong><span class="small muted">Left in queue</span></div>
+  </div>
+  <p id="identity" class="small muted"></p>
+  <button id="open" class="btn btn-primary btn-block">Open workspace</button>
+  <button id="settings" class="btn btn-ghost btn-block">Settings</button>
+  <script type="module" src="popup.js"></script>
+</body>
+</html>

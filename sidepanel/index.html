@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>GroupShare Pro</title>
+  <link rel="stylesheet" href="../ui/base.css">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="app-header">
+    <div class="row-between brand-row">
+      <div class="row">
+        <img src="../assets/icons/icon48.png" alt="" width="24" height="24">
+        <span class="brand">GroupShare Pro</span>
+      </div>
+      <span id="fb-status" class="badge" aria-live="polite">Checking Facebook…</span>
+    </div>
+    <nav class="tabs" aria-label="Sections">
+      <button class="tab" data-route="dashboard">Home</button>
+      <button class="tab" data-route="compose">Share</button>
+      <button class="tab" data-route="groups">Groups</button>
+      <button class="tab" data-route="presets">Presets</button>
+      <button class="tab" data-route="history">History</button>
+      <button class="tab" data-route="settings">Settings</button>
+    </nav>
+  </header>
+  <main id="view" class="view" tabindex="-1"></main>
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+  <script type="module" src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,87 @@
+/* GroupShare Pro: shared tokens + components. See DESIGN.md. */
+:root {
+  --color-bg: #F8FAFC; --color-surface: #FFFFFF; --color-text: #0F172A; --color-muted: #64748B;
+  --color-border: #E2E8F0; --color-primary: #2563EB; --color-primary-dark: #1D4ED8;
+  --color-success: #16A34A; --color-warning: #B45309; --color-danger: #DC2626; --color-on-primary: #FFFFFF;
+  --focus-ring: 0 0 0 3px rgb(37 99 235 / .35);
+  --space-1: 4px; --space-2: 8px; --space-3: 12px; --space-4: 16px; --space-5: 20px; --space-6: 24px; --space-8: 32px;
+  --radius-sm: 6px; --radius-md: 10px;
+  --shadow-sm: 0 1px 2px rgb(15 23 42 / .06), 0 1px 3px rgb(15 23 42 / .08);
+  --font: Inter, system-ui, "Segoe UI", Arial, sans-serif;
+  color-scheme: light;
+}
+/* #B45309 instead of the spec's #D97706: the lighter amber fails 4.5:1 contrast for text on white. */
+:root[data-theme="dark"] {
+  --color-bg: #0B1120; --color-surface: #111827; --color-text: #E2E8F0; --color-muted: #94A3B8;
+  --color-border: #1F2937; --color-primary: #3B82F6; --color-primary-dark: #2563EB;
+  --color-success: #22C55E; --color-warning: #F59E0B; --color-danger: #F87171;
+  color-scheme: dark;
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+html, body { margin: 0; }
+body { font: 14px/1.5 var(--font); color: var(--color-text); background: var(--color-bg); -webkit-font-smoothing: antialiased; }
+h1, h2, h3, p { margin: 0; }
+a { color: var(--color-primary); }
+button, input, select, textarea { font: inherit; color: inherit; }
+:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.muted { color: var(--color-muted); }
+.small { font-size: 12px; line-height: 1.4; }
+.num { font-variant-numeric: tabular-nums; }
+.truncate { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+
+/* Buttons */
+.btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: var(--space-2);
+  min-height: 36px; padding: 0 var(--space-3); border-radius: var(--radius-sm);
+  border: 1px solid var(--color-border); background: var(--color-surface); cursor: pointer;
+  font-weight: 550; font-size: 13px; text-decoration: none; color: var(--color-text);
+  transition: background-color .12s, border-color .12s; white-space: nowrap;
+}
+.btn:hover { background: var(--color-bg); }
+.btn-primary { background: var(--color-primary); border-color: var(--color-primary); color: var(--color-on-primary); }
+.btn-primary:hover { background: var(--color-primary-dark); border-color: var(--color-primary-dark); }
+.btn-ghost { border-color: transparent; background: transparent; }
+.btn-danger { color: var(--color-danger); }
+.btn-sm { min-height: 30px; padding: 0 var(--space-2); font-size: 12px; }
+.btn-block { width: 100%; }
+.btn:disabled { opacity: .5; cursor: not-allowed; }
+
+/* Forms */
+.field { display: grid; gap: var(--space-1); }
+.field label, .label { font-size: 12px; font-weight: 600; }
+.input, .select, .textarea {
+  width: 100%; min-height: 36px; padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--color-border); border-radius: var(--radius-sm); background: var(--color-surface);
+}
+.textarea { min-height: 96px; resize: vertical; }
+.input[aria-invalid="true"] { border-color: var(--color-danger); }
+.error { color: var(--color-danger); font-size: 12px; }
+.help { color: var(--color-muted); font-size: 12px; }
+.check { display: flex; align-items: center; gap: var(--space-2); min-height: 36px; cursor: pointer; }
+.check input { width: 16px; height: 16px; accent-color: var(--color-primary); margin: 0; flex: none; }
+
+/* Surfaces */
+.card { background: var(--color-surface); border: 1px solid var(--color-border); border-radius: var(--radius-md); padding: var(--space-4); }
+.stack { display: grid; gap: var(--space-3); }
+.row { display: flex; align-items: center; gap: var(--space-2); }
+.row-between { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); }
+.wrap { flex-wrap: wrap; }
+.section-title { font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; color: var(--color-muted); }
+
+/* Status badge: dot + label, never color alone */
+.badge {
+  display: inline-flex; align-items: center; gap: 6px; padding: 2px 8px; border-radius: 999px;
+  font-size: 12px; font-weight: 550; white-space: nowrap;
+  /* Text is mixed toward --color-text so every status color clears 4.5:1 on its tint, in both themes. */
+  --c: var(--color-muted); color: color-mix(in srgb, var(--c) 65%, var(--color-text));
+  background: color-mix(in srgb, var(--c) 12%, transparent);
+}
+.badge::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--c); }
+.b-submitted, .b-eligible, .b-completed, .b-ok { --c: var(--color-success); }
+.b-awaiting_user, .b-pending_approval, .b-needs_review, .b-paused, .b-warn { --c: var(--color-warning); }
+.b-failed, .b-unavailable, .b-bad { --c: var(--color-danger); }
+.b-ready, .b-running { --c: var(--color-primary); }
+
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
