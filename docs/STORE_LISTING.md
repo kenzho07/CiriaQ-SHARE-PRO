@@ -5,14 +5,16 @@ Everything to paste into the Chrome Web Store Developer Dashboard. Nothing here 
 ## Before you submit
 
 1. Create a developer account at https://chrome.google.com/webstore/devconsole (one-time US$5 fee) and verify your email.
-2. Build the upload ZIP (extension files only) from the project folder in PowerShell:
+2. Build the upload ZIP (extension files only, no tests, docs or scripts) from the project folder:
    ```powershell
-   Compress-Archive -Force -DestinationPath groupshare-pro-1.1.0.zip -Path manifest.json, assets, background, content, lib, popup, sidepanel, ui
+   python scripts/pack.py
    ```
+   It writes `dist/groupshare-pro-<version>.zip`. Raise `version` in `manifest.json` before every new upload.
 3. Take at least one screenshot, **1280×800** or **640×400** (PNG or JPEG): the side panel during a session, the Multi-Share picker on Facebook, and the Groups tab work well. Blur any private names.
 4. Optional: a small promo tile, **440×280**.
-5. Privacy policy URL — use the file in this repository:
-   `https://github.com/kenzho07/CiriaQ-SHARE-PRO/blob/main/docs/PRIVACY.md`
+5. Privacy policy URL — it must be a public web page that anyone can open. Paste the text of `docs/PRIVACY.md` into a
+   public page you control (for example a Google Sites page or a public GitHub Gist) and use that link. Don't link the
+   code repository: if it is private, reviewers can't open the policy and the item is rejected.
 
 ## Store listing
 

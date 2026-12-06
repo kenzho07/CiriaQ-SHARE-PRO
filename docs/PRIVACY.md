@@ -44,4 +44,3 @@ Everything is stored **only in your own browser** (`chrome.storage.local`). Ther
 ## Contact
 
 CiriaQ Technologies — https://www.facebook.com/ciriaq/
-Source code — https://github.com/kenzho07/CiriaQ-SHARE-PRO

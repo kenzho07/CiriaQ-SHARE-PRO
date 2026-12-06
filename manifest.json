@@ -3,9 +3,9 @@
   "name": "GroupShare Pro",
   "short_name": "GroupShare",
   "version": "1.1.0",
-  "description": "Share any Facebook post (yours, a Page's or another person's) to the groups you choose. You confirm every share. By CiriaQ Technologies.",
+  "description": "Share any Facebook post to the groups you choose. You post and confirm every share yourself. By CiriaQ Technologies.",
   "author": "CiriaQ Technologies",
-  "homepage_url": "https://github.com/kenzho07/CiriaQ-SHARE-PRO",
+  "homepage_url": "https://www.facebook.com/ciriaq/",
   "minimum_chrome_version": "116",
   "icons": {
     "16": "assets/icons/icon16.png",

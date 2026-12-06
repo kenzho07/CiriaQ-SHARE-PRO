@@ -42,14 +42,17 @@ function sample(u, v) {
   return BLUE;
 }
 
-function png(size) {
+// pad: transparent margin in pixels. The Web Store asks for a 96px mark with 16px padding in the 128px icon.
+function png(size, pad = 0) {
+  const art = size - 2 * pad;
   const ss = 4, rows = [];
   for (let y = 0; y < size; y++) {
     const row = [0];
     for (let x = 0; x < size; x++) {
       let r = 0, g = 0, b = 0, a = 0;
       for (let sy = 0; sy < ss; sy++) for (let sx = 0; sx < ss; sx++) {
-        const c = sample((x + (sx + 0.5) / ss) / size, (y + (sy + 0.5) / ss) / size);
+        const u = (x - pad + (sx + 0.5) / ss) / art, v = (y - pad + (sy + 0.5) / ss) / art;
+        const c = u < 0 || v < 0 || u > 1 || v > 1 ? null : sample(u, v);
         if (c) { r += c[0]; g += c[1]; b += c[2]; a++; }
       }
       row.push(a ? Math.round(r / a) : 0, a ? Math.round(g / a) : 0, a ? Math.round(b / a) : 0, Math.round((a / (ss * ss)) * 255));
@@ -63,5 +66,5 @@ function png(size) {
 
 const dir = new URL('../assets/icons/', import.meta.url);
 mkdirSync(dir, { recursive: true });
-for (const s of [16, 48, 128]) writeFileSync(new URL(`icon${s}.png`, dir), png(s));
+for (const [s, pad] of [[16, 0], [48, 0], [128, 16]]) writeFileSync(new URL(`icon${s}.png`, dir), png(s, pad));
 console.log('icons written');
